@@ -2,6 +2,7 @@
 
 SaaS d'invitations et de galeries pour événements (mariage, anniversaire, baptême,
 funérailles…), d'après le cahier des charges de ROOT STUDIO | IT (décembre 2026).
+Développé et édité par **ROOT STUDIO | IT**, Abidjan.
 
 Django 6 + templates + HTMX, sans application mobile : tout se passe dans le
 navigateur du téléphone.

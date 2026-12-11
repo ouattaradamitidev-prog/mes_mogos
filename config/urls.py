@@ -14,3 +14,4 @@ urlpatterns = [
 ]
 
 admin.site.site_header = f"{settings.PLATFORM_NAME} — administration"
+admin.site.site_title = f"{settings.PLATFORM_NAME} · {settings.STUDIO_NAME}"

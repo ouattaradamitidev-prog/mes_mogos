@@ -29,6 +29,8 @@ CSRF_TRUSTED_ORIGINS = [o for o in env("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(
 
 PLATFORM_NAME = env("PLATFORM_NAME", "Mes Môgôs")
 PLATFORM_DOMAIN = env("PLATFORM_DOMAIN", "mesmogos.ci")
+# Le studio qui développe et édite la plateforme.
+STUDIO_NAME = "ROOT STUDIO | IT"
 
 INSTALLED_APPS = [
     "django.contrib.admin",

@@ -6,6 +6,7 @@
 <title>{{ PLATFORM_NAME }} — invitations, cartons avec QR code et galeries photo</title>
 <meta name="description" content="{{ PLATFORM_NAME }} : invitez vos proches par un simple lien WhatsApp. Chaque invité s'inscrit, télécharge son carton avec QR code, puis retrouve les photos du photographe. Mariage, anniversaire, baptême, funérailles.">
 <meta name="robots" content="index, follow">
+<meta name="author" content="{{ STUDIO_NAME }}">
 <meta property="og:title" content="{{ PLATFORM_NAME }} — vos proches, invités en un lien">
 <meta property="og:description" content="Cartons avec QR code, contrôle à l'entrée et galerie photo privée pour tous vos événements.">
 <link rel="preload" href="{% static 'landing/fonts/archivo.woff2' %}" as="font" type="font/woff2" crossorigin>
@@ -248,14 +249,14 @@
         </div>
       </div>
       <div class="f-cols" data-scroll-reveal="element">
-        <div><h3>{{ PLATFORM_NAME }}</h3><p>Une plateforme de<br>ROOT STUDIO | IT</p><p>Abidjan, Côte d'Ivoire</p></div>
+        <div><h3>{{ PLATFORM_NAME }}</h3><p>Développé par<br>{{ STUDIO_NAME }}</p><p>Abidjan, Côte d'Ivoire</p></div>
         <div><h3>Événements</h3><a href="#work" data-draw-line>Mariages &amp; dot<span class="dl"></span></a><a href="#work" data-draw-line>Anniversaires<span class="dl"></span></a><a href="#work" data-draw-line>Baptêmes<span class="dl"></span></a><a href="#work" data-draw-line>Funérailles<span class="dl"></span></a></div>
         <div><h3>Liens</h3><a href="{% url 'accounts:login' %}" data-draw-line>Connexion<span class="dl"></span></a><a href="#tarifs" data-draw-line>Tarifs<span class="dl"></span></a><a href="#faq" data-draw-line>Questions<span class="dl"></span></a><a href="{% url 'legal' %}" data-draw-line>Conditions<span class="dl"></span></a></div>
       </div>
     </div>
     <div class="f-word" aria-hidden="true"><span>Môgôs</span><em class="f-sticker" data-momentum>Fait à Abidjan</em></div>
     <div class="f-bot">
-      <span>© 2026 {{ PLATFORM_NAME }} · ROOT STUDIO | IT · Abidjan, Côte d'Ivoire</span>
+      <span>© 2026 {{ PLATFORM_NAME }} · Développé par {{ STUDIO_NAME }} · Abidjan, Côte d'Ivoire</span>
       <a href="#top" data-draw-line>Retour en haut ↑<span class="dl"></span></a>
     </div>
   </footer>
