@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="{% block robots %}noindex, nofollow{% endblock %}">
   <title>{% block title %}{{ PLATFORM_NAME }}{% endblock %}</title>
+  <link rel="preload" href="{% static 'landing/fonts/archivo.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{% static 'landing/fonts/playfair.woff2' %}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   {% block head %}{% endblock %}
   <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
@@ -15,10 +17,10 @@
     <a class="brand" href="{% url 'home' %}">{{ PLATFORM_NAME }}</a>
     <nav>
       {% if user.is_authenticated %}
-        <a href="{% url 'events:dashboard' %}">Mes événements</a>
+        <a class="nav-main" href="{% url 'events:dashboard' %}">Mes événements</a>
         <form method="post" action="{% url 'accounts:logout' %}" class="inline">{% csrf_token %}<button class="linklike">Déconnexion</button></form>
       {% else %}
-        <a href="{% url 'accounts:login' %}">Connexion</a>
+        <a class="nav-main" href="{% url 'accounts:login' %}">Connexion</a>
       {% endif %}
     </nav>
   </header>
@@ -30,7 +32,11 @@
     {% block content %}{% endblock %}
   </main>
   {% block footer %}
-  <footer class="footer"><a href="{% url 'legal' %}">Conditions et données personnelles</a> · {{ PLATFORM_NAME }}</footer>
+  <footer class="footer">
+    <a class="f-logo" href="{% url 'home' %}">{{ PLATFORM_NAME }}</a>
+    <a href="{% url 'legal' %}">Conditions et données personnelles</a>
+    <span>Fait à Abidjan · ROOT STUDIO | IT</span>
+  </footer>
   {% endblock %}
   {% block scripts %}{% endblock %}
 </body>

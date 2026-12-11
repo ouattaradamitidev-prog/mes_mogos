@@ -1,16 +1,18 @@
 <div class="event-head">
-  <a class="muted small" href="{% url 'events:dashboard' %}">← Mes événements</a>
+  <a class="back" href="{% url 'events:dashboard' %}">← Mes événements</a>
   <h1>{{ event.title }}</h1>
   <p class="muted small">{{ event.get_event_type_display }} · Formule {{ event.plan.name }} · {{ event.get_status_display }}</p>
   <nav class="tabs">
-    <a href="{% url 'events:overview' event.slug %}">Résumé</a>
-    <a href="{% url 'events:guests' event.slug %}">Invités</a>
-    <a href="{% url 'events:ceremonies' event.slug %}">Cérémonies</a>
-    <a href="{% url 'events:card_design' event.slug %}">Carton</a>
-    <a href="{% url 'events:settings' event.slug %}">Page</a>
-    <a href="{% url 'gallery:manage' event.slug %}">Galerie</a>
-    <a href="{% url 'events:members' event.slug %}">Équipe</a>
-    <a href="{% url 'events:scan' event.slug %}">Scan</a>
-    <a href="{% url 'events:plans' event.slug %}">Formule</a>
+    <a href="{% url 'events:overview' event.slug %}"{% if request.resolver_match.url_name == "overview" %} class="on" aria-current="page"{% endif %}>Résumé</a>
+    <a href="{% url 'events:guests' event.slug %}"{% if request.resolver_match.url_name == "guests" %} class="on" aria-current="page"{% endif %}>Invités</a>
+    <a href="{% url 'events:ceremonies' event.slug %}"{% if request.resolver_match.url_name == "ceremonies" %} class="on" aria-current="page"{% endif %}>Cérémonies</a>
+    <a href="{% url 'events:card_design' event.slug %}"{% if request.resolver_match.url_name == "card_design" %} class="on" aria-current="page"{% endif %}>Carton</a>
+    <a href="{% url 'events:settings' event.slug %}"{% if request.resolver_match.url_name == "settings" %} class="on" aria-current="page"{% endif %}>Page</a>
+    <a href="{% url 'gallery:manage' event.slug %}"{% if request.resolver_match.url_name == "manage" %} class="on" aria-current="page"{% endif %}>Galerie</a>
+    <a href="{% url 'events:members' event.slug %}"{% if request.resolver_match.url_name == "members" %} class="on" aria-current="page"{% endif %}>Équipe</a>
+    <a href="{% url 'events:scan' event.slug %}"{% if request.resolver_match.url_name == "scan" %} class="on" aria-current="page"{% endif %}>Scan</a>
+    <a href="{% url 'events:plans' event.slug %}"{% if request.resolver_match.url_name == "plans" %} class="on" aria-current="page"{% endif %}>Formule</a>
   </nav>
 </div>
+<script>/* sur téléphone, on fait défiler les onglets jusqu'à celui qui est ouvert */
+(function(){var n=document.querySelector('.tabs'),a=n&&n.querySelector('.on');if(a)n.scrollLeft=a.offsetLeft-(n.clientWidth-a.offsetWidth)/2;})();</script>

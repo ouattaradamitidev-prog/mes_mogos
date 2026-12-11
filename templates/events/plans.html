@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% load humanize %}
 {% block content %}
 {% include "events/_event_nav.html" %}
 <h2>Formule</h2>
@@ -6,7 +6,7 @@
   {% for p in plans %}
   <div class="card plan {% if p == event.plan %}current{% endif %}">
     <h3>{{ p.name }}</h3>
-    <p class="price">{% if p.price %}{{ p.price }} FCFA{% else %}Gratuit{% endif %}</p>
+    <p class="price">{% if p.price %}{{ p.price|intcomma }} <small>FCFA</small>{% else %}Gratuit{% endif %}</p>
     <ul class="small">
       <li>{% if p.max_guests %}Jusqu'à {{ p.max_guests }} invités{% else %}Invités illimités{% endif %}</li>
       {% if p.qr_codes %}<li>QR codes et scan à l'entrée</li>{% endif %}

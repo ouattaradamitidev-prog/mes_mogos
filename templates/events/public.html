@@ -42,7 +42,7 @@
 </section>
 {% endblock %}
 {% block footer %}
-<footer class="footer">{% if not event.plan.hide_branding %}Créé avec <a href="{% url 'home' %}">{{ PLATFORM_NAME }}</a>{% endif %}</footer>
+<footer class="footer slim">{% if not event.plan.hide_branding %}Créé avec <a href="{% url 'home' %}">{{ PLATFORM_NAME }}</a>{% endif %}</footer>
 {% endblock %}
 {% block scripts %}
 <script>
