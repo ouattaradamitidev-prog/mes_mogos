@@ -1,0 +1,272 @@
+{% load static humanize %}<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ PLATFORM_NAME }} — invitations, cartons avec QR code et galeries photo</title>
+<meta name="description" content="{{ PLATFORM_NAME }} : invitez vos proches par un simple lien WhatsApp. Chaque invité s'inscrit, télécharge son carton avec QR code, puis retrouve les photos du photographe. Mariage, anniversaire, baptême, funérailles.">
+<meta name="robots" content="index, follow">
+<meta property="og:title" content="{{ PLATFORM_NAME }} — vos proches, invités en un lien">
+<meta property="og:description" content="Cartons avec QR code, contrôle à l'entrée et galerie photo privée pour tous vos événements.">
+<link rel="preload" href="{% static 'landing/fonts/archivo.woff2' %}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{% static 'landing/landing.css' %}">
+</head>
+<body>
+
+<!-- ================= LOAD WIPE ================= -->
+<div class="wipe" id="wipe" aria-hidden="true">
+  <svg viewBox="0 0 1000 1000" preserveAspectRatio="none"><path id="wipePath" d="M43 259C296 11.5688 994 -3 922.994 498.259C851.988 999.517 281.229 1004.28 123 767C-35.2287 529.721 179 259 472 259C765 259 792 498.259 659 654C526 809.741 319 755 285 669.001C251 583.001 299 452 496 452C693 452 876.073 639.171 935 937.001" fill="none" stroke="#ef4a23" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/></svg>
+</div>
+
+<!-- ================= CURSOR LABEL ================= -->
+<div class="cursor" id="cursor" data-cursor-marquee-status="not-active" aria-hidden="true">
+  <div class="cursor-card"><div class="cursor-run"><span>Créer le mien →</span><span>Créer le mien →</span></div></div>
+</div>
+
+<!-- ================= NAV ================= -->
+<header class="nav">
+  <a class="logo" href="#top" aria-label="{{ PLATFORM_NAME }}, retour en haut">{{ PLATFORM_NAME }}</a>
+  <nav class="nav-pill" aria-label="Navigation principale">
+    <a href="#how" data-draw-line>Comment ça marche<span class="dl"></span></a>
+    <a href="#features" data-draw-line>Fonctionnalités<span class="dl"></span></a>
+    <a href="#tarifs" data-draw-line>Tarifs<span class="dl"></span></a>
+    <a href="#faq" data-draw-line>Questions<span class="dl"></span></a>
+    {% if user.is_authenticated %}
+      <a href="{% url 'events:dashboard' %}" data-draw-line>Mes événements<span class="dl"></span></a>
+    {% else %}
+      <a href="{% url 'accounts:login' %}" data-draw-line>Connexion<span class="dl"></span></a>
+    {% endif %}
+  </nav>
+  <a class="nav-contact" href="{% url 'events:create' %}" data-draw-line><i></i><span class="nc-t">Créer mon événement<span class="dl"></span></span></a>
+</header>
+
+<main id="main">
+  <!-- ================= HERO ================= -->
+  <section class="hero" id="top" data-cursor-cards data-threshold="300">
+    <video class="hero-video" id="heroVideo" muted loop playsinline preload="auto" aria-hidden="true"
+      poster="https://images.higgs.ai/?default=1&amp;output=webp&amp;url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261110_224241_f6feccd5-1c45-4d22-b369-f927916f9973.png&amp;w=2048&amp;q=85"></video>
+    <div class="hero-card" id="heroCard" aria-hidden="true"><div class="hero-media" id="heroMedia"></div></div>
+    <div class="hero-content">
+      <h1 class="h-hero" data-text-reveal="chars" data-font-weight-hover data-rest="700" data-near="200" data-radius="400">Invitez vos<br><span class="alt" data-font-weight-hover data-rest="300" data-near="800" data-radius="400">môgôs</span> en un lien</h1>
+      <p class="para hero-sub" data-text-reveal="lines">Un lien sur WhatsApp, et chaque invité s'inscrit, télécharge son carton avec QR code, puis retrouve les photos du photographe. Rien à installer.</p>
+      <div class="hero-ctas">
+        <a class="reel" href="{% url 'events:create' %}" data-draw-line="always">
+          <span class="reel-t">Créer mon événement<span class="dl"></span></span>
+          <span class="reel-ic" aria-hidden="true"><span class="reel-run">
+            <svg viewBox="0 0 14 13"><path d="M12.94 5.7 9.95 8 6.9 10.37l.84 1.86V0h-2.55v12.23l.85-1.86L3 8 0 5.7V9.05l6.47 4.95 6.47-4.95z"/></svg>
+            <svg viewBox="0 0 14 13"><path d="M12.94 5.7 9.95 8 6.9 10.37l.84 1.86V0h-2.55v12.23l.85-1.86L3 8 0 5.7V9.05l6.47 4.95 6.47-4.95z"/></svg>
+          </span></span>
+        </a>
+        <a class="btn-ink" href="#how">Voir comment ça marche</a>
+      </div>
+    </div>
+    <div class="marquee" id="marquee" data-direction="left" data-speed="30" data-scroll-speed="10" data-duplicate="2" aria-label="Pour tous vos événements">
+      <div class="mq-scroll"><div class="mq-col" id="mqCol"></div></div>
+    </div>
+  </section>
+
+  <!-- ================= COMMENT ÇA MARCHE ================= -->
+  <section class="sec how" id="how">
+    <div class="sec-head" data-scroll-reveal-group>
+      <h2 class="h-sec" data-scroll-reveal="chars" data-font-weight-hover data-rest="700" data-near="200" data-radius="400">En cinq <span class="alt" data-font-weight-hover data-rest="300" data-near="800" data-radius="400">temps</span></h2>
+      <p class="eyebrow-s" data-scroll-reveal="lines">Fini les cartons papier qui coûtent cher et les images WhatsApp sans suivi : vous savez enfin qui vient.</p>
+    </div>
+    <ol class="steps" data-scroll-reveal="element">
+      <li class="step" style="--c:var(--butter)"><span class="step-n">1</span><span class="step-who">Vous</span><h3 class="card-h">Créez l'événement</h3><p class="para">Mariage, anniversaire, baptême, funérailles : choisissez le type, les cérémonies et votre carton.</p></li>
+      <li class="step" style="--c:var(--sky)"><span class="step-n">2</span><span class="step-who">Vous</span><h3 class="card-h">Partagez le lien</h3><p class="para">Un clic pour l'envoyer sur WhatsApp. Ou réservez l'accès aux seuls numéros de votre liste.</p></li>
+      <li class="step" style="--c:var(--pink)"><span class="step-n">3</span><span class="step-who">Vos invités</span><h3 class="card-h">Ils s'inscrivent</h3><p class="para">Nom, téléphone, accompagnants : trois champs et un code SMS. Leur carton personnel arrive aussitôt.</p></li>
+      <li class="step" style="--c:var(--sage)"><span class="step-n">4</span><span class="step-who">Le jour J</span><h3 class="card-h">On scanne à l'entrée</h3><p class="para">Votre accueil scanne les QR codes avec son téléphone, même quand le réseau est mauvais.</p></li>
+      <li class="step" style="--c:var(--tomato)"><span class="step-n">5</span><span class="step-who">Après</span><h3 class="card-h">Les photos arrivent</h3><p class="para">Le photographe dépose ses images, vous les validez, vos invités les retrouvent avec le même lien.</p></li>
+    </ol>
+  </section>
+
+  <!-- ================= UNE PAGE POUR CHAQUE FÊTE ================= -->
+  <section class="work" id="work" data-featured-stack data-scroll-factor="1.2">
+    <div class="work-pin" id="workPin">
+      <div class="work-copy" data-scroll-reveal-group>
+        <p class="eyebrow-s" data-scroll-reveal="lines">Chaque événement a ses cartons et ses mots. On ne présente pas des funérailles comme une fête.</p>
+        <h2 class="h-sec" data-scroll-reveal="chars" data-font-weight-hover data-rest="700" data-near="200" data-radius="400">Pour <span class="alt" data-font-weight-hover data-rest="300" data-near="800" data-radius="400">chaque</span> fête</h2>
+      </div>
+      <div class="stage" id="stage">
+        <div class="stack" id="stack" data-href="{% url 'events:create' %}"></div>
+        <div class="badge" id="badge" aria-hidden="true">
+          <svg viewBox="0 0 200 200">
+            <defs><path id="badgeCircle" d="M100 30a70 70 0 1 1 0 140a70 70 0 1 1 0-140"/></defs>
+            <circle cx="100" cy="100" r="98" fill="#ef4a23"/>
+            <text class="badge-t" textLength="436" lengthAdjust="spacing"><textPath href="#badgeCircle">INVITE · SCANNE · PARTAGE · ENCORE ·</textPath></text>
+            <g fill="none" stroke="#faf3e4" stroke-width="5" stroke-linecap="round"><circle cx="100" cy="100" r="17"/><path d="M100 70v-9M100 130v9M70 100h-9M130 100h9M78.8 78.8l-6.4-6.4M121.2 121.2l6.4 6.4M78.8 121.2l-6.4 6.4M121.2 78.8l6.4-6.4"/></g>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FONCTIONNALITÉS ================= -->
+  <section class="sec features" id="features">
+    <div class="sec-head" data-scroll-reveal-group>
+      <h2 class="h-sec" data-scroll-reveal="chars" data-font-weight-hover data-rest="700" data-near="200" data-radius="400">Tout est <span class="alt" data-font-weight-hover data-rest="300" data-near="800" data-radius="400">prêt</span></h2>
+      <p class="eyebrow-s" data-scroll-reveal="lines">Du premier carton à la dernière photo, tout se passe dans le navigateur du téléphone.</p>
+    </div>
+    <div class="bento">
+      <article class="tile w4" style="--c:var(--butter)" data-scroll-reveal="element">
+        <h3 class="card-h">Votre carton, son QR code</h3>
+        <p class="para">Choisissez un de nos modèles, ou envoyez le carton de votre graphiste. Chaque invité télécharge le sien, avec son nom, ses places et son QR code personnel, en image pour WhatsApp ou en PDF pour l'imprimer.</p>
+        <div class="tile-art duo">
+          <div class="card-mock"><div class="inv" style="--accent:#ef4a23"><span class="inv-type">Votre carton</span><span class="inv-names">Awa &amp; Yao</span><span class="inv-sub">Samedi 9 janvier<br>Espace Latrille, Cocody</span></div></div>
+          <span class="arrow" aria-hidden="true">→</span>
+          <div class="card-mock"><div class="inv" style="--accent:#ef4a23"><span class="inv-type">Carton de Koffi</span><span class="inv-names">Awa &amp; Yao</span><span class="inv-sub">Samedi 9 janvier<br>Espace Latrille, Cocody</span><span class="inv-guest">Koffi Yao · 2 places</span><span class="inv-qr" data-qr="koffi"></span></div></div>
+          <em class="sticker" data-momentum>Envoyez le vôtre</em>
+        </div>
+      </article>
+      <article class="tile w2 dark" style="--c:var(--ink)" data-scroll-reveal="element">
+        <h3 class="card-h">Le jour J, on scanne</h3>
+        <p class="para">Une page de scan sur le téléphone de l'accueil, sans application. La liste des invités est gardée sur place : ça marche même sans réseau.</p>
+        <div class="tile-art">
+          <div class="phone"><div class="phone-in">
+            <div class="ph-cam"><span class="qr" data-qr="scan"></span></div>
+            <div class="ph-res">Bienvenue<small>Koffi Yao · 2 places</small></div>
+          </div></div>
+          <div class="legend">
+            <span><i style="background:#1e8e3e"></i>Invité valide</span>
+            <span><i style="background:#e37400"></i>Déjà scanné ou autre cérémonie</span>
+            <span><i style="background:#c5221f"></i>QR code inconnu</span>
+          </div>
+        </div>
+      </article>
+      <article class="tile w3" style="--c:var(--sky)" data-scroll-reveal="element">
+        <h3 class="card-h">Une galerie rien qu'à vous</h3>
+        <p class="para">Le photographe dépose ses photos et vidéos, rangées par cérémonie. Vous masquez ce que vous voulez, puis vous publiez : vos invités sont prévenus par SMS.</p>
+        <div class="tile-art">
+          <div class="photos">
+            <span style="--p:#ef4a23"></span><span style="--p:#ffd46e"></span><span style="--p:#f6a9c2"></span><span style="--p:#b9c48a"></span>
+            <span style="--p:#faf3e4"></span><span style="--p:#141110"></span><span style="--p:#ef4a23"></span><span style="--p:#ffd46e"></span>
+          </div>
+          <em class="lock" data-momentum>Invités inscrits seulement</em>
+        </div>
+      </article>
+      <article class="tile w3" style="--c:var(--pink)" data-scroll-reveal="element">
+        <h3 class="card-h">Vous savez qui vient</h3>
+        <p class="para">Confirmés, en attente, refusés, personnes attendues à chaque cérémonie : tout est à jour, et s'exporte sur Excel pour le traiteur.</p>
+        <div class="tile-art">
+          <div class="stats">
+            <div class="stat"><b>142</b><span>confirmés</span></div>
+            <div class="stat"><b>18</b><span>en attente</span></div>
+            <div class="stat"><b>231</b><span>personnes</span></div>
+          </div>
+          <div class="bars">
+            <div class="bar"><span>Dot</span><i style="--v:45%"></i><span>64</span></div>
+            <div class="bar"><span>Civil</span><i style="--v:60%"></i><span>88</span></div>
+            <div class="bar"><span>Réception</span><i style="--v:100%"></i><span>231</span></div>
+          </div>
+        </div>
+      </article>
+      <article class="tile w6" style="--c:var(--sage)" data-scroll-reveal="element">
+        <div class="w6-in">
+          <div>
+            <h3 class="card-h">Plusieurs cérémonies, un seul lien</h3>
+            <p class="para">Chaque cérémonie a sa date, son lieu et ses invités. Un proche peut être attendu à la réception sans l'être à la dot : son carton et son QR code ne valent que pour ses cérémonies.</p>
+          </div>
+          <div class="chips" aria-label="Exemple : les cérémonies d'un invité">
+            <span class="off">Dot</span><span>Mariage civil</span><span class="off">Mariage religieux</span><span>Réception</span>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ================= VOICI VOS MÔGÔS ================= -->
+  <section class="team" id="team" data-page-theme="dark">
+    <div class="team-sticky">
+      <div class="team-title" data-scroll-reveal-group>
+        <div class="stamp" data-momentum aria-hidden="true">
+          <svg viewBox="0 0 230 140"><ellipse cx="115" cy="70" rx="104" ry="58" fill="#faf3e4" stroke="#ef4a23" stroke-width="10"/><text x="115" y="88" text-anchor="middle" transform="rotate(-8 115 70)" class="stamp-t">Môgôs</text></svg>
+        </div>
+        <p class="eyebrow-m" data-scroll-reveal="lines">Ceux que vous aimez, au même endroit</p>
+        <h2 class="h-sec h-team" data-scroll-reveal="chars" data-font-weight-hover data-rest="700" data-near="200" data-radius="400"><span class="alt" data-font-weight-hover data-rest="300" data-near="800" data-radius="400">Voici</span> vos<br><span class="alt" data-font-weight-hover data-rest="300" data-near="800" data-radius="400">môgôs</span></h2>
+        <p class="para" data-scroll-reveal="lines">« Môgô », c'est la personne en dioula ; vos môgôs, ce sont vos proches. La tantie sans smartphone ? Vous l'inscrivez vous-même et vous imprimez son carton.</p>
+      </div>
+    </div>
+    <div class="team-photos" id="teamPhotos"></div>
+  </section>
+
+  <!-- ================= TARIFS ================= -->
+  <section class="sec pricing" id="tarifs">
+    <div class="sec-head center" data-scroll-reveal-group>
+      <p class="eyebrow-m" data-scroll-reveal="lines">Payé une fois par événement. Les invités ne paient jamais.</p>
+      <h2 class="h-sec" data-scroll-reveal="chars" data-font-weight-hover data-rest="700" data-near="200" data-radius="400">Des <span class="alt" data-font-weight-hover data-rest="300" data-near="800" data-radius="400">formules</span> simples</h2>
+    </div>
+    <div class="plans-l" data-scroll-reveal="element">
+      {% for p in plans %}
+      <article class="plan-l {% if forloop.counter == 4 %}dark{% endif %}" style="--c:{% cycle 'var(--white)' 'var(--butter)' 'var(--sky)' 'var(--tomato)' %}">
+        {% if p.code == "premium" %}<em class="sticker" data-momentum>Avec la galerie</em>{% endif %}
+        <h3 class="card-h">{{ p.name }}</h3>
+        <p class="plan-price">{% if p.price %}{{ p.price|intcomma }}<small>FCFA</small>{% else %}Gratuit{% endif %}</p>
+        <ul>
+          <li>{% if p.max_guests %}Jusqu'à {{ p.max_guests }} invités{% else %}Invités illimités{% endif %}</li>
+          <li>{% if p.max_ceremonies == 1 %}1 cérémonie{% else %}Plusieurs cérémonies{% endif %}</li>
+          {% if p.qr_codes %}<li>QR codes et scan à l'entrée</li>{% else %}<li>Cartons sans QR code</li>{% endif %}
+          {% if p.gallery %}<li>Galerie photo{% if p.video %} et vidéo{% endif %} pendant {{ p.retention_months }} mois</li>{% endif %}
+          {% if p.sms_reminders %}<li>Rappel par SMS la veille</li>{% endif %}
+          {% if p.custom_slug %}<li>Adresse personnalisée</li>{% endif %}
+          {% if p.hide_branding %}<li>Sans mention de la plateforme</li>{% endif %}
+        </ul>
+        <a class="btn-ink" href="{% url 'events:create' %}">{% if p.price %}Choisir {{ p.name }}{% else %}Commencer gratuitement{% endif %}</a>
+      </article>
+      {% endfor %}
+    </div>
+    <p class="para pricing-note" data-scroll-reveal="lines">Paiement par Mobile Money ou par carte bancaire, même depuis l'étranger. Vous commencez gratuitement et changez de formule quand vous voulez.</p>
+  </section>
+
+  <!-- ================= QUESTIONS ================= -->
+  <section class="sec faq" id="faq">
+    <div class="faq-wrap">
+      <div class="sec-head" data-scroll-reveal-group>
+        <p class="eyebrow-s" data-scroll-reveal="lines">Ce qu'on nous demande le plus souvent.</p>
+        <h2 class="h-sec" data-scroll-reveal="chars" data-font-weight-hover data-rest="700" data-near="200" data-radius="400">Vos <span class="alt" data-font-weight-hover data-rest="300" data-near="800" data-radius="400">questions</span></h2>
+      </div>
+      <div class="faq-list" data-scroll-reveal="element">
+        <details open><summary>Mes invités doivent-ils installer une application ?</summary><p class="para">Non. Ils ouvrent le lien reçu sur WhatsApp, s'inscrivent avec leur numéro et un code SMS, et téléchargent leur carton. Tout se passe dans le navigateur du téléphone.</p></details>
+        <details><summary>Puis-je utiliser mon propre carton ?</summary><p class="para">Oui. Envoyez l'image faite par votre graphiste ou sur Canva, placez le QR code et le nom d'un glisser-déposer : chaque invité reçoit ce carton avec son QR code personnel.</p></details>
+        <details><summary>Et si quelqu'un partage son carton ?</summary><p class="para">Le QR code contient un identifiant aléatoire et signé, jamais le nom ni le numéro. Au deuxième passage, l'accueil voit une alerte orange avec l'heure du premier scan.</p></details>
+        <details><summary>Il n'y a pas de réseau sur le lieu ?</summary><p class="para">La liste des invités est chargée sur le téléphone de l'accueil avant l'événement. Le scan fonctionne hors ligne et se synchronise dès que le réseau revient.</p></details>
+        <details><summary>Qui peut voir les photos ?</summary><p class="para">Seuls les invités inscrits, après connexion par code SMS. Les liens vers les images expirent après quelques minutes et la galerie n'est jamais indexée par les moteurs de recherche.</p></details>
+        <details><summary>Ça convient aussi aux funérailles ?</summary><p class="para">Oui : modèles sobres, vocabulaire adapté (on parle de faire-part et de programme), galerie désactivable. Veillée, levée du corps, inhumation et retrait de deuil sont proposés d'office.</p></details>
+        <details><summary>Comment je paie ?</summary><p class="para">Par Mobile Money ou par carte bancaire, une seule fois par événement. La diaspora peut payer depuis l'étranger pour un événement au pays.</p></details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FOOTER ================= -->
+  <footer class="foot" id="contact">
+    <div class="f-top">
+      <div class="f-cta" data-scroll-reveal-group>
+        <p class="eyebrow-m" data-scroll-reveal="lines">Créez votre page en cinq minutes, c'est gratuit pour commencer.</p>
+        <h2 class="h-sec" data-scroll-reveal="chars" data-font-weight-hover data-rest="700" data-near="200" data-radius="400">Votre fête ? <span class="alt" data-font-weight-hover data-rest="300" data-near="800" data-radius="400">Lançons-la</span></h2>
+        <div class="f-actions" data-scroll-reveal="element">
+          <a class="f-mail" href="{% url 'events:create' %}" data-draw-line>Créer mon événement<span class="dl"></span></a>
+          <a class="f-wa" href="https://wa.me/" target="_blank" rel="noopener">Une question sur WhatsApp</a>
+        </div>
+      </div>
+      <div class="f-cols" data-scroll-reveal="element">
+        <div><h3>{{ PLATFORM_NAME }}</h3><p>Une plateforme de<br>ROOT STUDIO | IT</p><p>Abidjan, Côte d'Ivoire</p></div>
+        <div><h3>Événements</h3><a href="#work" data-draw-line>Mariages &amp; dot<span class="dl"></span></a><a href="#work" data-draw-line>Anniversaires<span class="dl"></span></a><a href="#work" data-draw-line>Baptêmes<span class="dl"></span></a><a href="#work" data-draw-line>Funérailles<span class="dl"></span></a></div>
+        <div><h3>Liens</h3><a href="{% url 'accounts:login' %}" data-draw-line>Connexion<span class="dl"></span></a><a href="#tarifs" data-draw-line>Tarifs<span class="dl"></span></a><a href="#faq" data-draw-line>Questions<span class="dl"></span></a><a href="{% url 'legal' %}" data-draw-line>Conditions<span class="dl"></span></a></div>
+      </div>
+    </div>
+    <div class="f-word" aria-hidden="true"><span>Môgôs</span><em class="f-sticker" data-momentum>Fait à Abidjan</em></div>
+    <div class="f-bot">
+      <span>© 2026 {{ PLATFORM_NAME }} · ROOT STUDIO | IT · Abidjan, Côte d'Ivoire</span>
+      <a href="#top" data-draw-line>Retour en haut ↑<span class="dl"></span></a>
+    </div>
+  </footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/SplitText.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/DrawSVGPlugin.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/InertiaPlugin.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lenis@1.3.17/dist/lenis.min.js"></script>
+<script src="{% static 'landing/landing.js' %}"></script>
+</body>
+</html>

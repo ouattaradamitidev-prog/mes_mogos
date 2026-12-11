@@ -417,7 +417,7 @@ def payment_return(request, reference):
 
 
 def home(request):
-    return render(request, "home.html", {"plans": Plan.objects.all()})
+    return render(request, "landing.html", {"plans": Plan.objects.all()})
 
 
 def legal(request):
