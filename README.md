@@ -32,6 +32,7 @@ py -m venv .venv
 | Invitations | Lien ouvert ou « sur liste » ; partage WhatsApp en un clic |
 | Inscription | Nom, téléphone, présence, accompagnants, cérémonies, menu ; vérification SMS ; SMS de confirmation |
 | Carton | PNG et PDF générés côté serveur (Pillow), 11 modèles en 4 styles (chic, pagne, festif, sobre), QR code signé sans donnée personnelle |
+| Carton personnel | L'organisateur envoie son propre carton (JPG, PNG, WEBP), place le QR code et le nom par glisser-déposer, voit un aperçu ; chaque invité télécharge ce carton avec son QR code et son nom |
 | Tableau de bord | Confirmés / en attente / refusés, personnes attendues par cérémonie, export Excel, ajout manuel et import d'invités |
 | Équipe | Co-organisateur, photographe, contrôleur d'entrée invités par lien à usage unique, droits séparés |
 | Contrôle à l'entrée | Page de scan (caméra du navigateur), vert / orange / rouge, liste gardée hors ligne, synchronisation au retour du réseau |

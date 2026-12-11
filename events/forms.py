@@ -201,3 +201,56 @@ class BulkGuestForm(forms.Form):
 class MemberInviteForm(forms.Form):
     role = forms.ChoiceField(label="Rôle", choices=EventMember.Role.choices)
 
+
+
+class CustomCardUploadForm(forms.ModelForm):
+    """Envoi du carton conçu par l'organisateur (image JPG ou PNG)."""
+
+    MAX_BYTES = 10 * 1024 * 1024
+    MIN_WIDTH = 600
+
+    class Meta:
+        model = Event
+        fields = ["custom_card"]
+        widgets = {"custom_card": forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/webp"})}
+        labels = {"custom_card": "Image de votre carton"}
+
+    def clean_custom_card(self):
+        from PIL import Image
+
+        f = self.cleaned_data.get("custom_card")
+        if not f:
+            raise ValidationError("Choisissez une image.")
+        if f.size > self.MAX_BYTES:
+            raise ValidationError("Image trop lourde (10 Mo maximum).")
+        try:
+            with Image.open(f) as img:
+                width, height = img.size
+                fmt = img.format
+        except Exception:
+            raise ValidationError("Ce fichier n'est pas une image lisible. Envoyez un JPG ou un PNG.")
+        finally:
+            f.seek(0)
+        if fmt not in ("JPEG", "PNG", "WEBP"):
+            raise ValidationError("Format accepté : JPG, PNG ou WEBP. Pour un PDF, exportez-le d'abord en image.")
+        if min(width, height) < self.MIN_WIDTH:
+            raise ValidationError(f"Image trop petite ({width}×{height} px) : au moins {self.MIN_WIDTH} px de côté pour un QR code lisible.")
+        return f
+
+
+class CardPlacementForm(forms.ModelForm):
+    """Position du QR code et du nom de l'invité sur le carton envoyé."""
+
+    class Meta:
+        model = Event
+        fields = ["qr_x", "qr_y", "qr_size", "print_guest_name", "name_x", "name_y", "name_size", "name_color"]
+        widgets = {
+            "qr_x": forms.HiddenInput,
+            "qr_y": forms.HiddenInput,
+            "name_x": forms.HiddenInput,
+            "name_y": forms.HiddenInput,
+            "qr_size": forms.NumberInput(attrs={"type": "range", "min": 8, "max": 60, "step": 0.5}),
+            "name_size": forms.NumberInput(attrs={"type": "range", "min": 1.5, "max": 15, "step": 0.25}),
+            "name_color": ColorInput,
+        }
+        labels = {"qr_size": "Taille du QR code", "name_size": "Taille du nom"}

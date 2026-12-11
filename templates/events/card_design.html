@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load static %}
+{% block content %}
+{% include "events/_event_nav.html" %}
+
+<h2>Votre carton d'invitation</h2>
+<p class="muted">Envoyez le carton que vous avez fait faire (graphiste, Canva…). Quand un invité téléchargera son carton, son <strong>QR code personnel</strong>{% if event.print_guest_name %} et son nom{% endif %} y seront ajoutés automatiquement.</p>
+{% if not event.plan.qr_codes %}
+  <p class="msg msg-warning">Votre formule {{ event.plan.name }} n'inclut pas les QR codes : le carton sera téléchargé sans QR code. <a href="{% url 'events:plans' event.slug %}">Passer à Essentiel</a></p>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data" class="form card">{% csrf_token %}
+  <input type="hidden" name="action" value="upload">
+  {{ upload_form.as_div }}
+  <p class="small muted">JPG, PNG ou WEBP, 10 Mo maximum, au moins 600 px de côté. Laissez un espace libre pour le QR code.</p>
+  <button class="btn btn-primary">{% if event.custom_card %}Remplacer mon carton{% else %}Envoyer mon carton{% endif %}</button>
+</form>
+
+{% if event.custom_card %}
+<div class="design-grid">
+  <section>
+    <h3>1. Placez le QR code{% if event.print_guest_name %} et le nom{% endif %}</h3>
+    <p class="small muted">Faites glisser les cadres sur votre carton.</p>
+    <div id="card-editor" class="card-editor">
+      <img src="{% url 'events:custom_card_image' event.slug %}?v={{ v }}" alt="Votre carton" draggable="false">
+      <div class="overlay qr-box" data-x="qr_x" data-y="qr_y" title="QR code"><span>QR</span></div>
+      <div class="overlay name-box" data-x="name_x" data-y="name_y" title="Nom de l'invité"><span>Awa Koné</span><small>2 places</small></div>
+    </div>
+    <form method="post" class="form mt" id="placement-form">{% csrf_token %}
+      <input type="hidden" name="action" value="place">
+      {{ placement_form.as_div }}
+      <button class="btn btn-primary">Enregistrer le placement</button>
+    </form>
+  </section>
+  <section>
+    <h3>2. Aperçu du carton final</h3>
+    <p class="small muted">Exemple avec un invité fictif. Mis à jour après chaque enregistrement.</p>
+    <img class="card-preview" src="{% url 'events:card_preview' event.slug %}?v={{ v }}" alt="Aperçu">
+    <form method="post" class="mt">{% csrf_token %}
+      <button class="linklike" name="action" value="remove" onclick="return confirm('Retirer votre carton et revenir au modèle ?')">Retirer mon carton et utiliser un modèle</button>
+    </form>
+  </section>
+</div>
+{% else %}
+<h3>Ou utilisez un modèle</h3>
+<p class="small muted">Sans carton envoyé, le modèle choisi dans l'onglet « Page » est utilisé.</p>
+<img class="card-preview" src="{% url 'events:card_preview' event.slug %}?v={{ v }}" alt="Aperçu du modèle">
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if event.custom_card %}<script src="{% static 'js/card_editor.js' %}"></script>{% endif %}{% endblock %}

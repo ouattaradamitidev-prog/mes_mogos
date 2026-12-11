@@ -1,8 +1,11 @@
 """Génération des cartons d'invitation (PNG et PDF) avec Pillow.
 
-Chaque modèle de carton a un "style" (chic, pagne, festif, sobre) qui décide
-des ornements. Le nom de l'invité, son nombre de places, ses cérémonies et son
-QR code personnel s'inscrivent automatiquement.
+Deux cas :
+- l'organisateur a envoyé SON carton (Event.custom_card) : on part de son
+  image et on y pose le QR code personnel de l'invité, et éventuellement son
+  nom et son nombre de places, aux positions choisies ;
+- sinon, on dessine le carton à partir d'un modèle (style chic, pagne, festif,
+  sobre) avec le nom, les places, les cérémonies et le QR code.
 
 En production, cette génération passe dans une tâche Celery et le résultat est
 mis en cache ; pour le MVP elle est faite à la demande.
@@ -117,9 +120,74 @@ def _ceremony_details(ceremony):
     return lines
 
 
-def render_card(guest):
-    """Renvoie l'image PIL du carton de cet invité."""
+MAX_SIDE = 2480  # au-delà, l'image envoyée est réduite (A4 à 300 dpi)
+MIN_QR = 220  # px : en dessous, le QR code devient difficile à scanner
+
+
+def load_custom_card(event):
+    with event.custom_card.open("rb") as fh:
+        img = Image.open(fh)
+        img = ImageOps.exif_transpose(img)
+        if img.mode in ("RGBA", "LA", "P"):
+            img = img.convert("RGBA")
+            flat = Image.new("RGB", img.size, (255, 255, 255))
+            flat.paste(img, mask=img.split()[-1])
+            img = flat
+        else:
+            img = img.convert("RGB")
+    if max(img.size) > MAX_SIDE:
+        img.thumbnail((MAX_SIDE, MAX_SIDE), Image.LANCZOS)
+    return img
+
+
+def _render_custom(guest, event):
+    img = load_custom_card(event)
+    w, h = img.size
+    draw = ImageDraw.Draw(img)
+
+    if event.print_guest_name:
+        color = _rgb(event.name_color)
+        font = _font(SERIF_BOLD, max(14, int(w * event.name_size / 100)))
+        small = _font(SANS, max(12, int(font.size * 0.5)))
+        lines = _wrap(draw, guest.name, font, w * 0.9)
+        places = "1 place" if guest.seats == 1 else f"{guest.seats} places"
+        if guest.table:
+            places += f" · Table {guest.table}"
+        total = len(lines) * int(font.size * 1.2) + int(small.size * 1.4)
+        y = h * event.name_y / 100 - total / 2
+        cx = w * event.name_x / 100
+        for line in lines:
+            draw.text((cx - draw.textlength(line, font=font) / 2, y), line, font=font, fill=color)
+            y += int(font.size * 1.2)
+        draw.text((cx - draw.textlength(places, font=small) / 2, y), places, font=small, fill=color)
+
+    if event.plan.qr_codes:
+        size = max(MIN_QR, int(w * event.qr_size / 100))
+        size = min(size, w, h)
+        qr = _qr_image(guest.qr_payload, size, (0, 0, 0))
+        x = int(w * event.qr_x / 100 - size / 2)
+        y = int(h * event.qr_y / 100 - size / 2)
+        img.paste(qr, (max(0, min(x, w - size)), max(0, min(y, h - size))))
+
+    if not event.plan.hide_branding:
+        font = _font(SANS, max(12, w // 70))
+        text = f"Créé avec {settings.PLATFORM_NAME}"
+        tw = draw.textlength(text, font=font)
+        pad = font.size // 2
+        box = [w - tw - 3 * pad, h - font.size - 3 * pad, w - pad, h - pad]
+        draw.rounded_rectangle(box, radius=pad, fill=(255, 255, 255))
+        draw.text((box[0] + pad, box[1] + pad // 2), text, font=font, fill=(90, 90, 90))
+    return img
+
+
+def render_card(guest, ceremonies=None):
+    """Renvoie l'image PIL du carton de cet invité. `ceremonies` permet
+    l'aperçu avec un invité fictif (non enregistré)."""
     event = guest.event
+    if event.custom_card:
+        return _render_custom(guest, event)
+    if ceremonies is None:
+        ceremonies = guest.ceremonies.order_by("order", "date", "time")
     template = event.card_template
     style = template.style if template else ("sobre" if event.is_funeral else "chic")
     background = _rgb(template.background if template else "#FFFFFF", "#FFFFFF")
@@ -155,7 +223,7 @@ def render_card(guest):
     y += 60
 
     name_font, detail_font = _font(SERIF_BOLD, 42), _font(SANS, 30)
-    for ceremony in guest.ceremonies.order_by("order", "date", "time"):
+    for ceremony in ceremonies:
         draw.line([(W / 2 - 60, y), (W / 2 + 60, y)], fill=accent, width=2)
         y += 24
         y = _center(draw, y, ceremony.name, name_font, accent)
@@ -175,13 +243,22 @@ def render_card(guest):
     return img
 
 
-def card_png(guest):
+def to_png(img):
     buf = io.BytesIO()
-    render_card(guest).save(buf, "PNG", optimize=True)
+    img.save(buf, "PNG", optimize=True)
     return buf.getvalue()
+
+
+def to_pdf(img):
+    buf = io.BytesIO()
+    # Résolution choisie pour que le carton tienne sur une page A5/A4.
+    img.save(buf, "PDF", resolution=max(150.0, max(img.size) / 8.27))
+    return buf.getvalue()
+
+
+def card_png(guest):
+    return to_png(render_card(guest))
 
 
 def card_pdf(guest):
-    buf = io.BytesIO()
-    render_card(guest).save(buf, "PDF", resolution=150.0)
-    return buf.getvalue()
+    return to_pdf(render_card(guest))

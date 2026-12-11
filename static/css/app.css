@@ -174,3 +174,14 @@ input[type=color] { width: 4rem; height: 2.5rem; border: 1px solid var(--line); 
   .table td { display: block; border: 0; padding: .1rem .6rem; }
   h1 { font-size: 1.5rem; }
 }
+
+/* Placement sur le carton envoyé */
+.design-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.5rem; align-items: start; }
+.card-editor { position: relative; display: inline-block; max-width: 100%; touch-action: none; user-select: none; box-shadow: 0 6px 24px rgba(0,0,0,.15); border-radius: 6px; overflow: hidden; }
+.card-editor img { display: block; max-width: 100%; max-height: 75vh; }
+.overlay { position: absolute; transform: translate(-50%, -50%); cursor: grab; }
+.overlay.dragging { cursor: grabbing; }
+.qr-box { background: rgba(255,255,255,.85); border: 2px dashed var(--brand); display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--brand); }
+.name-box { text-align: center; font-family: Georgia, serif; font-weight: 700; white-space: nowrap; outline: 2px dashed rgba(122,31,61,.6); outline-offset: 4px; line-height: 1.2; }
+.name-box small { display: block; font-family: system-ui, sans-serif; font-weight: 400; font-size: .5em; }
+input[type=range] { width: 100%; }

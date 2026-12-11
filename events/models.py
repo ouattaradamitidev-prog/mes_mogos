@@ -1,7 +1,9 @@
 import secrets
+import uuid
 
 from django.conf import settings
 from django.core import signing
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.urls import reverse
 from django.utils import timezone
@@ -94,6 +96,15 @@ class CardTemplate(models.Model):
         return f"{self.name} ({self.get_event_type_display()})"
 
 
+def custom_card_upload_to(instance, filename):
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "png"
+    return f"events/{instance.pk or 'new'}/carton/{uuid.uuid4().hex}.{ext}"
+
+
+def percent(default, minimum=0.0, maximum=100.0):
+    return models.FloatField(default=default, validators=[MinValueValidator(minimum), MaxValueValidator(maximum)])
+
+
 class Event(models.Model):
     class Status(models.TextChoices):
         DRAFT = "brouillon", "Brouillon"
@@ -113,6 +124,18 @@ class Event(models.Model):
     primary_color = models.CharField("couleur principale", max_length=7, default="#7A1F3D")
     secondary_color = models.CharField("couleur secondaire", max_length=7, default="#F4E9D8")
     card_template = models.ForeignKey(CardTemplate, on_delete=models.SET_NULL, null=True, blank=True)
+    # Carton conçu par l'organisateur (image). S'il existe, il remplace le
+    # modèle : le QR code et le nom de chaque invité y sont posés au
+    # téléchargement. Positions en % de la largeur / hauteur de l'image.
+    custom_card = models.ImageField("mon carton", upload_to=custom_card_upload_to, blank=True)
+    qr_x = percent(50)  # centre du QR code
+    qr_y = percent(80)
+    qr_size = percent(22, 8, 60)  # côté du QR code, en % de la largeur
+    print_guest_name = models.BooleanField("écrire le nom de l'invité sur le carton", default=True)
+    name_x = percent(50)
+    name_y = percent(60)
+    name_size = percent(4.5, 1.5, 15)  # hauteur du texte, en % de la largeur
+    name_color = models.CharField("couleur du nom", max_length=7, default="#222222")
     plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="events")
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
     invite_mode = models.CharField("mode d'invitation", max_length=10, choices=InviteMode.choices, default=InviteMode.OPEN)

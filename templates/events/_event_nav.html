@@ -6,7 +6,8 @@
     <a href="{% url 'events:overview' event.slug %}">Résumé</a>
     <a href="{% url 'events:guests' event.slug %}">Invités</a>
     <a href="{% url 'events:ceremonies' event.slug %}">Cérémonies</a>
-    <a href="{% url 'events:settings' event.slug %}">Page et carton</a>
+    <a href="{% url 'events:card_design' event.slug %}">Carton</a>
+    <a href="{% url 'events:settings' event.slug %}">Page</a>
     <a href="{% url 'gallery:manage' event.slug %}">Galerie</a>
     <a href="{% url 'events:members' event.slug %}">Équipe</a>
     <a href="{% url 'events:scan' event.slug %}">Scan</a>

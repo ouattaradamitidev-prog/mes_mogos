@@ -16,6 +16,8 @@ from accounts.phone import normalize_phone
 from . import cards
 from .forms import (
     BulkGuestForm,
+    CardPlacementForm,
+    CustomCardUploadForm,
     CeremonyForm,
     EventCreateForm,
     EventSettingsForm,
@@ -123,6 +125,64 @@ def event_delete(request, slug):
         event.delete()
         messages.success(request, "Événement supprimé.")
     return redirect("events:dashboard")
+
+
+# --- Carton personnel envoyé par l'organisateur ---------------------------
+
+
+@login_required
+def card_design(request, slug):
+    event = get_event_for_role(request.user, slug, MANAGE)
+    upload_form = CustomCardUploadForm(instance=event)
+    placement_form = CardPlacementForm(instance=event)
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "upload":
+            old = event.custom_card.name if event.custom_card else None
+            upload_form = CustomCardUploadForm(request.POST, request.FILES, instance=event)
+            if upload_form.is_valid():
+                upload_form.save()
+                if old and old != event.custom_card.name:
+                    event.custom_card.storage.delete(old)
+                messages.success(request, "Carton envoyé. Placez maintenant le QR code, puis enregistrez.")
+                return redirect("events:card_design", slug)
+        elif action == "place":
+            placement_form = CardPlacementForm(request.POST, instance=event)
+            if placement_form.is_valid():
+                placement_form.save()
+                messages.success(request, "Placement enregistré. Vérifiez l'aperçu ci-dessous.")
+                return redirect("events:card_design", slug)
+        elif action == "remove" and event.custom_card:
+            event.custom_card.delete(save=True)
+            messages.success(request, "Votre carton a été retiré : le modèle choisi est de nouveau utilisé.")
+            return redirect("events:card_design", slug)
+    return render(
+        request,
+        "events/card_design.html",
+        {"event": event, "upload_form": upload_form, "placement_form": placement_form, "v": int(timezone.now().timestamp())},
+    )
+
+
+@login_required
+def custom_card_image(request, slug):
+    """L'image envoyée, telle quelle, pour l'éditeur de placement."""
+    event = get_event_for_role(request.user, slug, MANAGE)
+    if not event.custom_card:
+        raise Http404
+    resp = HttpResponse(cards.to_png(cards.load_custom_card(event)), content_type="image/png")
+    resp["Cache-Control"] = "private, no-store"
+    return resp
+
+
+@login_required
+def card_preview(request, slug):
+    """Aperçu du carton final avec un invité fictif."""
+    event = get_event_for_role(request.user, slug, MANAGE)
+    sample = Guest(event=event, name="Awa Koné", companions=1, qr_token="apercu-exemple")
+    img = cards.render_card(sample, ceremonies=list(event.ceremonies.all()[:2]))
+    resp = HttpResponse(cards.to_png(img), content_type="image/png")
+    resp["Cache-Control"] = "private, no-store"
+    return resp
 
 
 # --- Cérémonies -----------------------------------------------------------
