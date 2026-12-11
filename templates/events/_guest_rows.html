@@ -1,0 +1,15 @@
+{% for g in guests %}
+<tr>
+  <td>{{ g.name }}{% if g.table %} <span class="chip">Table {{ g.table }}</span>{% endif %}</td>
+  <td class="nowrap">{{ g.phone }}</td>
+  <td><span class="chip chip-{{ g.status }}">{{ g.get_status_display }}</span></td>
+  <td>{{ g.seats }}</td>
+  <td class="small">{% for c in g.ceremonies.all %}{{ c.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+  <td class="nowrap">
+    <a href="{% url 'events:guest_edit' event.slug g.pk %}">Modifier</a>
+    {% if g.status == "confirme" %}· <a href="{% url 'events:guest_card' event.slug g.pk 'pdf' %}">Carton</a>{% endif %}
+  </td>
+</tr>
+{% empty %}
+<tr><td colspan="6" class="muted">Aucun invité pour l'instant.</td></tr>
+{% endfor %}

@@ -1,0 +1,74 @@
+# Mes Môgôs — MVP
+
+SaaS d'invitations et de galeries pour événements (mariage, anniversaire, baptême,
+funérailles…), d'après le cahier des charges de ROOT STUDIO | IT (décembre 2026).
+
+Django 6 + templates + HTMX, sans application mobile : tout se passe dans le
+navigateur du téléphone.
+
+## Démarrer en local
+
+```powershell
+py -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python manage.py migrate
+.venv\Scripts\python manage.py seed_demo
+.venv\Scripts\python manage.py runserver
+```
+
+- Démo : http://localhost:8000/mariage-awa-et-yao/
+- Organisateur de démo : `07 00 00 00 01`. En local, les codes SMS s'affichent dans
+  le terminal du serveur.
+- Admin de l'équipe : `/equipe-root/` (créer un compte avec `manage.py createsuperuser`).
+- Tests : `.venv\Scripts\python manage.py test tests`
+
+## Ce qui est fait (MVP du cahier des charges)
+
+| Module | État |
+|---|---|
+| Comptes | Connexion par code SMS (code haché, 5 essais, expiration 10 min, renvoi limité) |
+| Événement | Création guidée, 5 types, cérémonies par défaut selon le type, adresse `/<slug>/`, couleurs, couverture, vocabulaire adapté aux funérailles |
+| Page publique | Programme, lieux avec lien Google Maps, mot des organisateurs, compte à rebours |
+| Invitations | Lien ouvert ou « sur liste » ; partage WhatsApp en un clic |
+| Inscription | Nom, téléphone, présence, accompagnants, cérémonies, menu ; vérification SMS ; SMS de confirmation |
+| Carton | PNG et PDF générés côté serveur (Pillow), 11 modèles en 4 styles (chic, pagne, festif, sobre), QR code signé sans donnée personnelle |
+| Tableau de bord | Confirmés / en attente / refusés, personnes attendues par cérémonie, export Excel, ajout manuel et import d'invités |
+| Équipe | Co-organisateur, photographe, contrôleur d'entrée invités par lien à usage unique, droits séparés |
+| Contrôle à l'entrée | Page de scan (caméra du navigateur), vert / orange / rouge, liste gardée hors ligne, synchronisation au retour du réseau |
+| Galerie | Dépôt par glisser-déposer avec nouvel essai automatique, albums par cérémonie, versions allégées, filigrane optionnel, masquage puis publication, SMS « les photos sont en ligne », liens signés qui expirent, ZIP pour l'organisateur |
+| Formules | Découverte, Essentiel, Premium, Prestige ; limites appliquées (invités, cérémonies, QR, galerie, vidéo, stockage, adresse personnalisée, mention de la plateforme) |
+| Tâches | `send_reminders` (rappel la veille), `purge_expired` (fin de conservation, anonymisation) |
+
+Sécurité : chaque vue passe par `events/permissions.py::get_event_for_role`, qui
+renvoie 404 dès qu'un utilisateur n'a pas de rôle sur l'événement (règle n° 1).
+Les tests `tests/test_events.py::IsolationTests` le vérifient.
+
+## Ce qu'il reste à brancher avant la production
+
+1. **SMS / WhatsApp** : écrire le backend du fournisseur dans `accounts/sms.py`.
+2. **Paiement** : backend CinetPay, PayDunya ou Hub2 dans `events/payments.py`
+   (le backend `fake` est refusé quand `DEBUG=false`). Vérifier chaque webhook
+   auprès de l'API de l'agrégateur.
+3. **Stockage des médias** : `django-storages` vers Cloudflare R2 ou Backblaze B2,
+   plus un CDN.
+4. **Celery + Redis** : sortir des requêtes la génération des cartons, des miniatures,
+   la conversion des vidéos (FFmpeg) et l'envoi des SMS ; planifier
+   `send_reminders` et `purge_expired`.
+5. **Hébergement** : Docker sur VPS, PostgreSQL (variables `POSTGRES_*`),
+   gunicorn, `collectstatic`.
+6. Héberger HTMX et jsQR localement (aujourd'hui chargés depuis un CDN) et ajouter
+   un service worker pour que la page de scan s'ouvre sans réseau.
+7. Polices du carton : déposer les fichiers `.ttf` (ex. Playfair Display, Inter)
+   dans `static/fonts/`.
+8. Faire valider les textes légaux et la déclaration ARTCI.
+
+## Arborescence
+
+```
+accounts/   utilisateur par téléphone, codes SMS
+events/     événements, cérémonies, invités, cartons, scan, formules, paiement
+gallery/    albums, médias, dépôt, consultation
+templates/  pages HTML
+static/     CSS, scripts du scan et du dépôt
+tests/      tests automatiques
+```

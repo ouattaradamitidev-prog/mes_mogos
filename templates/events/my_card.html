@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ event.title }} — mon carton{% endblock %}
+{% block head %}{% include "events/_event_theme.html" %}{% endblock %}
+{% block body_class %}event-page{% if event.is_funeral %} funeral{% endif %}{% endblock %}
+{% block content %}
+<div class="narrow center">
+  <a class="small" href="{{ event.get_absolute_url }}">← {{ event.title }}</a>
+  {% if guest.status == "confirme" %}
+    <h1>Votre {{ event.vocabulary.card|lower }}</h1>
+    <img class="card-preview" src="{% url 'events:my_card_file' event.slug 'png' %}" alt="Carton de {{ guest.name }}">
+    <div class="btn-row">
+      <a class="btn btn-event" href="{% url 'events:my_card_file' event.slug 'png' %}">Télécharger l'image</a>
+      <a class="btn" href="{% url 'events:my_card_file' event.slug 'pdf' %}">Télécharger le PDF</a>
+    </div>
+    {% if event.plan.qr_codes %}<p class="small muted">Présentez le QR code à l'entrée. Il ne vaut que pour : {% for c in ceremonies %}{{ c.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+  {% elif guest.status == "refuse" %}
+    <h1>Merci pour votre réponse</h1>
+    <p>Vous avez indiqué ne pas pouvoir venir.</p>
+  {% else %}
+    <h1>Inscription en attente</h1>
+  {% endif %}
+  <a class="small" href="{% url 'events:register' event.slug %}">Modifier ma réponse</a>
+</div>
+{% endblock %}

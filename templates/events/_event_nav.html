@@ -1,0 +1,15 @@
+<div class="event-head">
+  <a class="muted small" href="{% url 'events:dashboard' %}">← Mes événements</a>
+  <h1>{{ event.title }}</h1>
+  <p class="muted small">{{ event.get_event_type_display }} · Formule {{ event.plan.name }} · {{ event.get_status_display }}</p>
+  <nav class="tabs">
+    <a href="{% url 'events:overview' event.slug %}">Résumé</a>
+    <a href="{% url 'events:guests' event.slug %}">Invités</a>
+    <a href="{% url 'events:ceremonies' event.slug %}">Cérémonies</a>
+    <a href="{% url 'events:settings' event.slug %}">Page et carton</a>
+    <a href="{% url 'gallery:manage' event.slug %}">Galerie</a>
+    <a href="{% url 'events:members' event.slug %}">Équipe</a>
+    <a href="{% url 'events:scan' event.slug %}">Scan</a>
+    <a href="{% url 'events:plans' event.slug %}">Formule</a>
+  </nav>
+</div>

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "events/_event_nav.html" %}
+<form method="post" enctype="multipart/form-data" class="form narrow">{% csrf_token %}
+  {{ form.as_div }}
+  <button class="btn btn-primary btn-block">Enregistrer</button>
+</form>
+<details class="danger narrow">
+  <summary>Supprimer l'événement</summary>
+  <form method="post" action="{% url 'events:delete' event.slug %}">{% csrf_token %}
+    <p class="small">Réservé à l'organisateur principal. Tapez <code>{{ event.slug }}</code> pour confirmer.</p>
+    <input type="text" name="confirm" autocomplete="off">
+    <button class="btn btn-danger">Supprimer définitivement</button>
+  </form>
+</details>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% load static %}
+{% block content %}
+<a class="small muted" href="{% url 'events:overview' event.slug %}">← {{ event.title }}</a>
+<h1>Dépôt des photos{% if video %} et vidéos{% endif %}</h1>
+<p class="small muted">Espace utilisé : {{ used|filesizeformat }}{% if limit %} sur {{ limit|filesizeformat }}{% endif %}. En déposant, vous acceptez que ces images soient montrées aux invités inscrits, avec votre crédit.</p>
+
+<div id="uploader" data-url="{% url 'gallery:upload_file' event.slug %}">
+  <label>Album
+    <select id="album">{% for a in albums %}<option value="{{ a.pk }}">{{ a.title }} ({{ a.media.count }})</option>{% endfor %}</select>
+  </label>
+  <label class="check"><input type="checkbox" id="watermark" value="1"> Ajouter mon nom en filigrane</label>
+  <div id="drop" class="dropzone">
+    <p><strong>Glissez vos fichiers ici</strong> ou</p>
+    <input type="file" id="files" multiple accept="image/*{% if video %},video/*{% endif %}">
+  </div>
+  <div class="progress"><div id="bar"></div></div>
+  <p id="upload-status" class="small"></p>
+  <div id="thumbs" class="thumbs"></div>
+</div>
+
+<details class="mt"><summary>Créer un album</summary>
+<form method="post" class="form inline-form">{% csrf_token %}
+  <input name="title" placeholder="Titre de l'album">
+  <button class="btn">Créer</button>
+</form></details>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/upload.js' %}"></script>{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row-between">
+  <h1>Mes événements</h1>
+  <a class="btn btn-primary" href="{% url 'events:create' %}">+ Nouvel événement</a>
+</div>
+{% if rows %}
+<div class="grid">
+  {% for event, roles in rows %}
+  <a class="card event-card" href="{% url 'events:overview' event.slug %}">
+    <span class="badge">{{ event.get_event_type_display }}</span>
+    <h3>{{ event.title }}</h3>
+    <p class="small muted">{{ event.n_confirmed }} confirmé(s) · {{ event.plan.name }} · {{ event.get_status_display }}</p>
+    <p class="small">{% for r in roles %}<span class="chip">{{ r }}</span>{% endfor %}</p>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted">Vous n'organisez encore aucun événement.</p>
+{% endif %}
+
+{% if invitations %}
+<h2>Mes invitations</h2>
+<ul class="list">
+  {% for g in invitations %}
+  <li><a href="{% url 'events:my_card' g.event.slug %}">{{ g.event.title }}</a> <span class="chip">{{ g.get_status_display }}</span></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

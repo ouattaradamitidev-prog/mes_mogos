@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "events/_event_nav.html" %}
+<h2>Formule</h2>
+<div class="plans">
+  {% for p in plans %}
+  <div class="card plan {% if p == event.plan %}current{% endif %}">
+    <h3>{{ p.name }}</h3>
+    <p class="price">{% if p.price %}{{ p.price }} FCFA{% else %}Gratuit{% endif %}</p>
+    <ul class="small">
+      <li>{% if p.max_guests %}Jusqu'à {{ p.max_guests }} invités{% else %}Invités illimités{% endif %}</li>
+      {% if p.qr_codes %}<li>QR codes et scan à l'entrée</li>{% endif %}
+      {% if p.gallery %}<li>Galerie {{ p.retention_months }} mois{% if p.video %}, avec vidéos{% endif %} ({{ p.storage_gb }} Go)</li>{% endif %}
+      {% if p.sms_reminders %}<li>Rappels SMS la veille</li>{% endif %}
+      {% if p.custom_slug %}<li>Adresse personnalisée</li>{% endif %}
+      {% if p.hide_branding %}<li>Sans mention de la plateforme</li>{% endif %}
+    </ul>
+    {% if p == event.plan %}<span class="chip chip-ok">Formule actuelle</span>
+    {% elif p.price > event.plan.price and can_pay %}
+      <form method="post" action="{% url 'events:pay' event.slug p.code %}">{% csrf_token %}<button class="btn btn-primary btn-block">Passer à {{ p.name }}</button></form>
+      <p class="small muted center">Mobile Money ou carte</p>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% if not can_pay %}<p class="muted">Seul l'organisateur principal peut changer de formule.</p>{% endif %}
+{% endblock %}

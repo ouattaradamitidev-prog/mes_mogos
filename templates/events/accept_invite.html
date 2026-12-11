@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="narrow center">
+  <h1>{{ invite.event.title }}</h1>
+  <p>Vous êtes invité(e) à rejoindre l'équipe en tant que <strong>{{ invite.get_role_display|lower }}</strong>.</p>
+  <form method="post">{% csrf_token %}<button class="btn btn-primary">Accepter</button></form>
+</div>
+{% endblock %}

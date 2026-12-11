@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "events/_event_nav.html" %}
+<h2>Équipe</h2>
+<ul class="list">
+  <li><strong>{{ event.owner }}</strong> <span class="chip">Organisateur principal</span></li>
+  {% for m in members %}
+  <li class="row-between">
+    <span><strong>{{ m.user }}</strong> <span class="chip">{{ m.get_role_display }}</span></span>
+    <form method="post">{% csrf_token %}<button class="linklike" name="remove" value="{{ m.pk }}">Retirer</button></form>
+  </li>
+  {% endfor %}
+</ul>
+<h3>Inviter quelqu'un</h3>
+<p class="small muted">Co-organisateur : mêmes droits que vous, sauf paiement et suppression. Photographe : dépôt des photos uniquement. Contrôleur : scan des QR codes le jour J.</p>
+<form method="post" class="form inline-form">{% csrf_token %}{{ form.as_div }}<button class="btn btn-primary">Créer un lien</button></form>
+{% if invites %}
+<h3>Liens en attente</h3>
+<ul class="list">
+  {% for inv, url in invites %}
+  <li><span class="chip">{{ inv.get_role_display }}</span> <input type="text" readonly value="{{ url }}" onclick="this.select()">
+    <a class="btn btn-small btn-whatsapp" target="_blank" rel="noopener" href="https://wa.me/?text={{ url|urlencode }}">WhatsApp</a></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

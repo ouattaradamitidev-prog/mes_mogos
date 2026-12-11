@@ -1,0 +1,7 @@
+<form method="post" class="tile {% if m.hidden %}is-hidden{% endif %}" hx-post="{% url 'gallery:manage' event.slug %}" hx-swap="outerHTML">
+  {% csrf_token %}<input type="hidden" name="action" value="toggle"><input type="hidden" name="media" value="{{ m.pk }}">
+  <button type="submit" title="{% if m.hidden %}Réafficher{% else %}Masquer{% endif %}">
+    {% if m.kind == "video" %}<span class="video-tile">▶ {{ m.original_name|truncatechars:20 }}</span>{% else %}<img src="{{ url }}" loading="lazy" alt="">{% endif %}
+    {% if m.hidden %}<span class="hidden-label">Masquée</span>{% endif %}
+  </button>
+</form>

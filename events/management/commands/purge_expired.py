@@ -1,0 +1,44 @@
+"""Fin de conservation : supprime les médias des galeries expirées et
+anonymise les invités, conformément à la déclaration ARTCI.
+
+À lancer une fois par jour :
+    python manage.py purge_expired [--dry-run]
+"""
+
+from django.core.management.base import BaseCommand
+from django.db.models import CharField, Value
+from django.db.models.functions import Cast, Concat
+from django.utils import timezone
+
+from events.models import Event
+from gallery.models import Media
+from gallery.views import gallery_expires_at
+
+
+class Command(BaseCommand):
+    help = "Supprime les médias et anonymise les invités des événements expirés."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--dry-run", action="store_true")
+
+    def handle(self, *args, dry_run=False, **options):
+        now = timezone.now()
+        count = 0
+        for event in Event.objects.filter(gallery_published_at__isnull=False).select_related("plan"):
+            expires = gallery_expires_at(event)
+            if not expires or expires > now:
+                continue
+            count += 1
+            self.stdout.write(f"Expiré : {event.slug} (fin le {expires:%d/%m/%Y})")
+            if dry_run:
+                continue
+            for media in Media.objects.filter(album__event=event):
+                for f in (media.original, media.web, media.thumb):
+                    if f:
+                        f.delete(save=False)
+                media.delete()
+            # Numéro remplacé par une valeur unique (contrainte événement + téléphone).
+            event.guests.update(phone=Concat(Value("anon-"), Cast("id", CharField())), name="Invité", user=None)
+            event.status = Event.Status.ARCHIVED
+            event.save(update_fields=["status"])
+        self.stdout.write(self.style.SUCCESS(f"{count} événement(s) expiré(s)."))

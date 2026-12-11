@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="narrow">
+  <h1>Connexion</h1>
+  <p class="muted">Pas de mot de passe : nous vous envoyons un code par SMS.</p>
+  <form method="post" class="form">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    {{ form.as_div }}
+    <button class="btn btn-primary btn-block">Recevoir mon code</button>
+  </form>
+</div>
+{% endblock %}

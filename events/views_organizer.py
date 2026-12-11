@@ -1,0 +1,365 @@
+"""Espace organisateur : création, invités, cérémonies, membres, formule."""
+
+import io
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.db import IntegrityError
+from django.db.models import Count, Q, Sum
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from accounts.phone import normalize_phone
+
+from . import cards
+from .forms import (
+    BulkGuestForm,
+    CeremonyForm,
+    EventCreateForm,
+    EventSettingsForm,
+    MemberInviteForm,
+    OrganizerGuestForm,
+)
+from .models import Ceremony, Event, EventMember, Guest, GuestCeremony, MemberInvite, Payment, Plan
+from .permissions import MANAGE, OWNER, PAY, PHOTOGRAPHER, SCAN, events_for, get_event_for_role, roles_for
+from .services import absolute, create_event
+
+
+@login_required
+def dashboard(request):
+    events = events_for(request.user).select_related("plan").annotate(
+        n_confirmed=Count("guests", filter=Q(guests__status=Guest.Status.CONFIRMED))
+    )
+    rows = [(e, roles_for(request.user, e)) for e in events]
+    invitations = Guest.objects.filter(user=request.user).select_related("event")
+    return render(request, "events/dashboard.html", {"rows": rows, "invitations": invitations})
+
+
+@login_required
+def event_create(request):
+    form = EventCreateForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        event = create_event(request.user, form.cleaned_data)
+        messages.success(request, "Événement créé. Vérifiez les cérémonies proposées, puis partagez le lien.")
+        return redirect("events:ceremonies", event.slug)
+    return render(request, "events/event_create.html", {"form": form})
+
+
+@login_required
+def event_overview(request, slug):
+    event = get_event_for_role(request.user, slug, MANAGE | SCAN | {PHOTOGRAPHER})
+    roles = roles_for(request.user, event)
+    if not roles & MANAGE and not request.user.is_superuser:
+        if PHOTOGRAPHER in roles:
+            return redirect("gallery:upload", slug)
+        return redirect("events:scan", slug)
+
+    totals = event.guests.aggregate(
+        confirmed=Count("id", filter=Q(status=Guest.Status.CONFIRMED)),
+        pending=Count("id", filter=Q(status=Guest.Status.PENDING)),
+        declined=Count("id", filter=Q(status=Guest.Status.DECLINED)),
+    )
+    per_ceremony = []
+    for c in event.ceremonies.all():
+        links = GuestCeremony.objects.filter(ceremony=c, guest__status=Guest.Status.CONFIRMED)
+        agg = links.aggregate(n=Count("id"), comp=Sum("guest__companions"), arrived=Count("id", filter=Q(arrived_at__isnull=False)))
+        per_ceremony.append({"ceremony": c, "guests": agg["n"], "people": (agg["n"] or 0) + (agg["comp"] or 0), "arrived": agg["arrived"]})
+
+    public_url = absolute(request, event.get_absolute_url())
+    share_text = f"{event.title} — inscrivez-vous et recevez votre carton : {public_url}"
+    return render(
+        request,
+        "events/overview.html",
+        {
+            "event": event,
+            "roles": roles,
+            "totals": totals,
+            "headcount": event.confirmed_headcount(),
+            "per_ceremony": per_ceremony,
+            "public_url": public_url,
+            "share_text": share_text,
+        },
+    )
+
+
+@login_required
+def event_settings(request, slug):
+    event = get_event_for_role(request.user, slug, MANAGE)
+    form = EventSettingsForm(request.POST or None, request.FILES or None, instance=event)
+    if request.method == "POST" and form.is_valid():
+        event = form.save()
+        messages.success(request, "Réglages enregistrés.")
+        return redirect("events:settings", event.slug)
+    return render(request, "events/settings.html", {"event": event, "form": form})
+
+
+@login_required
+@require_POST
+def event_publish(request, slug):
+    event = get_event_for_role(request.user, slug, MANAGE)
+    if not event.ceremonies.exists():
+        messages.error(request, "Ajoutez au moins une cérémonie avant de publier.")
+    else:
+        event.status = Event.Status.PUBLISHED if event.status != Event.Status.PUBLISHED else Event.Status.DRAFT
+        event.save(update_fields=["status"])
+        messages.success(request, "Page publiée." if event.status == Event.Status.PUBLISHED else "Page repassée en brouillon.")
+    return redirect("events:overview", slug)
+
+
+@login_required
+@require_POST
+def event_delete(request, slug):
+    event = get_event_for_role(request.user, slug, PAY)
+    if request.POST.get("confirm") != event.slug:
+        messages.error(request, "Tapez l'adresse de l'événement pour confirmer la suppression.")
+        return redirect("events:settings", slug)
+    if event.payments.filter(status=Payment.Status.PAID).exists():
+        event.status = Event.Status.ARCHIVED
+        event.save(update_fields=["status"])
+        messages.success(request, "Événement archivé (il a fait l'objet d'un paiement).")
+    else:
+        event.delete()
+        messages.success(request, "Événement supprimé.")
+    return redirect("events:dashboard")
+
+
+# --- Cérémonies -----------------------------------------------------------
+
+
+@login_required
+def ceremonies(request, slug):
+    event = get_event_for_role(request.user, slug, MANAGE)
+    limit = event.plan.max_ceremonies
+    can_add = limit is None or event.ceremonies.count() < limit
+    form = CeremonyForm(request.POST or None, initial={"order": event.ceremonies.count()})
+    if request.method == "POST":
+        if not can_add:
+            messages.error(request, "Votre formule ne permet pas d'autres cérémonies.")
+            return redirect("events:ceremonies", slug)
+        if form.is_valid():
+            ceremony = form.save(commit=False)
+            ceremony.event = event
+            ceremony.save()
+            messages.success(request, f"Cérémonie « {ceremony.name} » ajoutée.")
+            return redirect("events:ceremonies", slug)
+    return render(request, "events/ceremonies.html", {"event": event, "form": form, "can_add": can_add})
+
+
+@login_required
+def ceremony_edit(request, slug, pk):
+    event = get_event_for_role(request.user, slug, MANAGE)
+    ceremony = get_object_or_404(Ceremony, pk=pk, event=event)
+    form = CeremonyForm(request.POST or None, instance=ceremony)
+    if request.method == "POST":
+        if "delete" in request.POST:
+            ceremony.delete()
+            messages.success(request, "Cérémonie supprimée.")
+            return redirect("events:ceremonies", slug)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Cérémonie enregistrée.")
+            return redirect("events:ceremonies", slug)
+    return render(request, "events/ceremony_edit.html", {"event": event, "form": form, "ceremony": ceremony})
+
+
+# --- Invités --------------------------------------------------------------
+
+
+@login_required
+def guests(request, slug):
+    event = get_event_for_role(request.user, slug, MANAGE)
+    qs = event.guests.prefetch_related("ceremonies")
+    status = request.GET.get("statut")
+    if status in Guest.Status.values:
+        qs = qs.filter(status=status)
+    q = request.GET.get("q", "").strip()
+    if q:
+        qs = qs.filter(Q(name__icontains=q) | Q(phone__icontains=q))
+    template = "events/_guest_rows.html" if request.headers.get("HX-Request") else "events/guests.html"
+    return render(request, template, {"event": event, "guests": qs, "status": status, "q": q, "statuses": Guest.Status.choices})
+
+
+@login_required
+def guest_edit(request, slug, pk=None):
+    event = get_event_for_role(request.user, slug, MANAGE)
+    guest = get_object_or_404(Guest, pk=pk, event=event) if pk else None
+    form = OrganizerGuestForm(request.POST or None, instance=guest, event=event)
+    if request.method == "POST":
+        if guest and "delete" in request.POST:
+            guest.delete()
+            messages.success(request, "Invité retiré.")
+            return redirect("events:guests", slug)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Invité enregistré.")
+            return redirect("events:guests", slug)
+    return render(request, "events/guest_edit.html", {"event": event, "form": form, "guest": guest})
+
+
+@login_required
+def guests_bulk(request, slug):
+    event = get_event_for_role(request.user, slug, MANAGE)
+    form = BulkGuestForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        created, errors = 0, []
+        all_ceremonies = list(event.ceremonies.all())
+        for n, line in enumerate(form.cleaned_data["lines"].splitlines(), start=1):
+            if not line.strip():
+                continue
+            name, _, phone = line.rpartition(",")
+            try:
+                phone = normalize_phone(phone)
+            except Exception:
+                errors.append(f"Ligne {n} : numéro invalide")
+                continue
+            try:
+                guest = Guest.objects.create(event=event, name=name.strip() or phone, phone=phone, added_by_organizer=True)
+            except IntegrityError:
+                errors.append(f"Ligne {n} : numéro déjà dans la liste")
+                continue
+            for c in all_ceremonies:
+                GuestCeremony.objects.create(guest=guest, ceremony=c)
+            created += 1
+        messages.success(request, f"{created} invité(s) ajouté(s), conviés à toutes les cérémonies. Ajustez-les au besoin.")
+        for err in errors[:10]:
+            messages.warning(request, err)
+        return redirect("events:guests", slug)
+    return render(request, "events/guests_bulk.html", {"event": event, "form": form})
+
+
+@login_required
+def guests_export(request, slug):
+    from openpyxl import Workbook
+
+    event = get_event_for_role(request.user, slug, MANAGE)
+    ceremonies = list(event.ceremonies.all())
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Invités"
+    ws.append(["Nom", "Téléphone", "Statut", "Accompagnants", "Places", "Menu", "Table"] + [c.name for c in ceremonies])
+    links = {}
+    for link in GuestCeremony.objects.filter(guest__event=event):
+        links[(link.guest_id, link.ceremony_id)] = link
+    for g in event.guests.all():
+        row = [g.name, g.phone, g.get_status_display(), g.companions, g.seats, g.menu, g.table]
+        for c in ceremonies:
+            link = links.get((g.id, c.id))
+            row.append("" if not link else ("Arrivé " + timezone.localtime(link.arrived_at).strftime("%H:%M") if link.arrived_at else "Invité"))
+        ws.append(row)
+    buf = io.BytesIO()
+    wb.save(buf)
+    resp = HttpResponse(buf.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    resp["Content-Disposition"] = f'attachment; filename="invites-{event.slug}.xlsx"'
+    return resp
+
+
+@login_required
+def guest_card(request, slug, pk, fmt):
+    event = get_event_for_role(request.user, slug, MANAGE)
+    guest = get_object_or_404(Guest, pk=pk, event=event)
+    return card_response(guest, fmt)
+
+
+def card_response(guest, fmt):
+    if fmt == "pdf":
+        resp = HttpResponse(cards.card_pdf(guest), content_type="application/pdf")
+    elif fmt == "png":
+        resp = HttpResponse(cards.card_png(guest), content_type="image/png")
+    else:
+        raise Http404
+    resp["Content-Disposition"] = f'attachment; filename="carton-{guest.event.slug}-{guest.pk}.{fmt}"'
+    resp["Cache-Control"] = "private, no-store"
+    return resp
+
+
+# --- Membres : co-organisateurs, photographe, contrôleurs ------------------
+
+
+@login_required
+def members(request, slug):
+    event = get_event_for_role(request.user, slug, MANAGE)
+    form = MemberInviteForm(request.POST or None)
+    if request.method == "POST":
+        if "remove" in request.POST:
+            member = get_object_or_404(EventMember, pk=request.POST["remove"], event=event)
+            if member.role == EventMember.Role.COORGANIZER and OWNER not in roles_for(request.user, event):
+                messages.error(request, "Seul l'organisateur principal peut retirer un co-organisateur.")
+            else:
+                member.delete()
+                messages.success(request, "Accès retiré.")
+            return redirect("events:members", slug)
+        if form.is_valid():
+            MemberInvite.objects.create(event=event, role=form.cleaned_data["role"], created_by=request.user)
+            messages.success(request, "Lien créé. Envoyez-le à la personne concernée ; il ne sert qu'une fois.")
+            return redirect("events:members", slug)
+    invites = [
+        (inv, absolute(request, inv.get_absolute_url()))
+        for inv in event.member_invites.filter(used_at__isnull=True).order_by("-created_at")
+    ]
+    return render(
+        request,
+        "events/members.html",
+        {"event": event, "form": form, "members": event.members.select_related("user"), "invites": invites},
+    )
+
+
+@login_required
+def accept_invite(request, token):
+    invite = get_object_or_404(MemberInvite.objects.select_related("event"), token=token)
+    if invite.used_at and invite.used_by_id != request.user.id:
+        messages.error(request, "Ce lien a déjà été utilisé.")
+        return redirect("events:dashboard")
+    if request.method == "POST":
+        EventMember.objects.get_or_create(event=invite.event, user=request.user, role=invite.role)
+        invite.used_by, invite.used_at = request.user, timezone.now()
+        invite.save(update_fields=["used_by", "used_at"])
+        messages.success(request, f"Vous êtes maintenant {invite.get_role_display().lower()} de « {invite.event.title} ».")
+        return redirect("events:overview", invite.event.slug)
+    return render(request, "events/accept_invite.html", {"invite": invite})
+
+
+# --- Formule et paiement --------------------------------------------------
+
+
+@login_required
+def plans(request, slug):
+    event = get_event_for_role(request.user, slug, MANAGE)
+    can_pay = OWNER in roles_for(request.user, event)
+    return render(request, "events/plans.html", {"event": event, "plans": Plan.objects.all(), "can_pay": can_pay})
+
+
+@login_required
+@require_POST
+def pay(request, slug, code):
+    from .payments import start_payment
+
+    event = get_event_for_role(request.user, slug, PAY)
+    plan = get_object_or_404(Plan, code=code)
+    if plan.price <= event.plan.price:
+        messages.info(request, "Vous avez déjà cette formule ou une formule supérieure.")
+        return redirect("events:plans", slug)
+    payment = Payment.objects.create(event=event, plan=plan, payer=request.user, amount=plan.price - event.plan.price)
+    return redirect(start_payment(request, payment))
+
+
+@login_required
+def payment_return(request, reference):
+    payment = get_object_or_404(Payment, reference=reference, payer=request.user)
+    if payment.status == Payment.Status.PAID:
+        messages.success(request, f"Paiement reçu : formule {payment.plan.name} activée.")
+    elif payment.status == Payment.Status.FAILED:
+        messages.error(request, "Le paiement n'a pas abouti.")
+    else:
+        messages.info(request, "Paiement en cours de confirmation. Rechargez la page dans un instant.")
+    return redirect("events:plans", payment.event.slug)
+
+
+def home(request):
+    return render(request, "home.html", {"plans": Plan.objects.all()})
+
+
+def legal(request):
+    return render(request, "legal.html")
+

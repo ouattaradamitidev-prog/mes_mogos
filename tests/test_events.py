@@ -1,0 +1,183 @@
+import json
+
+from django.test import TestCase
+from django.urls import reverse
+
+from accounts.sms import MemoryBackend
+from events.models import EventMember, Guest, GuestCeremony
+
+from .helpers import last_code, make_event, make_user, sms_memory
+
+
+class IsolationTests(TestCase):
+    """Règle de sécurité n° 1 : un organisateur ne voit jamais un autre événement."""
+
+    def setUp(self):
+        self.alice = make_user("0700000001", "Alice")
+        self.bob = make_user("0700000002", "Bob")
+        self.event = make_event(self.alice)
+        Guest.objects.create(event=self.event, name="Invité secret", phone="+2250700000099")
+
+    def test_other_organizer_gets_404_everywhere(self):
+        self.client.force_login(self.bob)
+        slug = self.event.slug
+        for name in ["overview", "settings", "guests", "guests_export", "ceremonies", "members", "plans", "scan", "scan_data"]:
+            resp = self.client.get(reverse(f"events:{name}", args=[slug]))
+            self.assertEqual(resp.status_code, 404, name)
+        for name in ["manage", "upload", "zip"]:
+            self.assertEqual(self.client.get(reverse(f"gallery:{name}", args=[slug])).status_code, 404, name)
+
+    def test_dashboard_lists_only_own_events(self):
+        make_event(self.bob, title="Anniversaire de Bob")
+        self.client.force_login(self.bob)
+        resp = self.client.get(reverse("events:dashboard"))
+        self.assertContains(resp, "Anniversaire de Bob")
+        self.assertNotContains(resp, "Awa et Yao")
+
+    def test_photographer_cannot_see_guest_list(self):
+        EventMember.objects.create(event=self.event, user=self.bob, role="photographe")
+        self.client.force_login(self.bob)
+        self.assertEqual(self.client.get(reverse("events:guests", args=[self.event.slug])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("gallery:upload", args=[self.event.slug])).status_code, 200)
+
+    def test_coorganizer_cannot_pay_or_delete(self):
+        EventMember.objects.create(event=self.event, user=self.bob, role="coorganisateur")
+        self.client.force_login(self.bob)
+        self.assertEqual(self.client.get(reverse("events:guests", args=[self.event.slug])).status_code, 200)
+        resp = self.client.post(reverse("events:pay", args=[self.event.slug, "premium"]))
+        self.assertEqual(resp.status_code, 404)
+        resp = self.client.post(reverse("events:delete", args=[self.event.slug]), {"confirm": self.event.slug})
+        self.assertEqual(resp.status_code, 404)
+
+
+class EventCreationTests(TestCase):
+    def test_default_ceremonies_by_type(self):
+        user = make_user("0700000001")
+        self.client.force_login(user)
+        self.client.post(
+            reverse("events:create"),
+            {"event_type": "funerailles", "title": "Obsèques de Papa", "invite_mode": "ouvert",
+             "primary_color": "#333333", "secondary_color": "#eeeeee"},
+        )
+        event = user.owned_events.get()
+        # Formule gratuite : 1 cérémonie, galerie désactivée par défaut pour des funérailles.
+        self.assertEqual(list(event.ceremonies.values_list("name", flat=True)), ["Veillée"])
+        self.assertFalse(event.gallery_enabled)
+        self.assertEqual(event.slug, "obseques-de-papa")
+
+
+@sms_memory
+class RegistrationTests(TestCase):
+    def setUp(self):
+        MemoryBackend.outbox.clear()
+        self.owner = make_user("0700000001")
+        self.event = make_event(self.owner)
+        self.reception = self.event.ceremonies.get(name="Réception")
+        self.dot = self.event.ceremonies.get(name="Dot")
+
+    def _register(self, phone="0500000010", **extra):
+        data = {"name": "Koffi", "phone": phone, "attending": "oui", "companions": 1, "ceremonies": [self.reception.pk]}
+        data.update(extra)
+        self.client.post(reverse("events:register", args=[self.event.slug]), data)
+        code = last_code("+225" + phone)
+        return self.client.post(reverse("accounts:verify"), {"code": code}, follow=True)
+
+    def test_guest_registers_with_sms_and_gets_card(self):
+        resp = self._register()
+        self.assertEqual(resp.redirect_chain[-1][0], reverse("events:my_card", args=[self.event.slug]))
+        guest = Guest.objects.get(event=self.event)
+        self.assertEqual((guest.name, guest.status, guest.seats), ("Koffi", "confirme", 2))
+        self.assertEqual(list(guest.ceremonies.all()), [self.reception])
+        png = self.client.get(reverse("events:my_card_file", args=[self.event.slug, "png"]))
+        self.assertEqual(png["Content-Type"], "image/png")
+        self.assertTrue(png.content.startswith(b"\x89PNG"))
+        pdf = self.client.get(reverse("events:my_card_file", args=[self.event.slug, "pdf"]))
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+        # SMS de confirmation envoyé.
+        self.assertTrue(any("confirmée" in m for _, m in MemoryBackend.outbox))
+
+    def test_list_mode_refuses_unknown_numbers_without_sending_sms(self):
+        self.event.invite_mode = "liste"
+        self.event.save()
+        self.client.post(
+            reverse("events:register", args=[self.event.slug]),
+            {"name": "Inconnu", "phone": "0500000011", "attending": "oui", "companions": 0, "ceremonies": [self.reception.pk]},
+        )
+        self.assertEqual(MemoryBackend.outbox, [])
+        self.assertFalse(Guest.objects.exists())
+
+    def test_list_mode_claims_organizer_entry_and_keeps_its_ceremonies(self):
+        self.event.invite_mode = "liste"
+        self.event.save()
+        guest = Guest.objects.create(event=self.event, name="Tantie", phone="+2250500000012", added_by_organizer=True)
+        GuestCeremony.objects.create(guest=guest, ceremony=self.dot)
+        self._register(phone="0500000012", name="Tantie Adjoua")
+        guest.refresh_from_db()
+        self.assertEqual(guest.status, "confirme")
+        self.assertEqual(list(guest.ceremonies.all()), [self.dot])
+
+    def test_guest_limit(self):
+        self.event.plan.max_guests = 2
+        self.event.plan.save()
+        self._register(phone="0500000013", companions=1)  # 2 personnes : complet
+        self.client.logout()
+        self._register(phone="0500000014", companions=0)
+        self.assertEqual(Guest.objects.filter(status="confirme").count(), 1)
+
+    def test_draft_event_is_hidden(self):
+        self.event.status = "brouillon"
+        self.event.save()
+        self.assertEqual(self.client.get(self.event.get_absolute_url()).status_code, 404)
+
+
+class ScanTests(TestCase):
+    def setUp(self):
+        self.owner = make_user("0700000001")
+        self.event = make_event(self.owner)
+        self.reception = self.event.ceremonies.get(name="Réception")
+        self.dot = self.event.ceremonies.get(name="Dot")
+        self.guest = Guest.objects.create(event=self.event, name="Koffi", phone="+2250500000010", status="confirme", companions=2)
+        GuestCeremony.objects.create(guest=self.guest, ceremony=self.reception)
+        self.controller = make_user("0700000003")
+        EventMember.objects.create(event=self.event, user=self.controller, role="controleur")
+        self.client.force_login(self.controller)
+        self.url = reverse("events:scan_check", args=[self.event.slug])
+
+    def scan(self, payload, ceremony):
+        return self.client.post(self.url, json.dumps({"payload": payload, "ceremony": ceremony.pk}), content_type="application/json").json()
+
+    def test_scan_sequence(self):
+        r = self.scan(self.guest.qr_payload, self.reception)
+        self.assertEqual((r["color"], r["name"], r["seats"]), ("green", "Koffi", 3))
+        r = self.scan(self.guest.qr_payload, self.reception)
+        self.assertEqual((r["result"], r["color"]), ("already", "orange"))
+        r = self.scan(self.guest.qr_payload, self.dot)
+        self.assertEqual((r["result"], r["ceremonies"]), ("wrong_ceremony", ["Réception"]))
+
+    def test_forged_or_unknown_codes_are_red(self):
+        self.assertEqual(self.scan(self.guest.qr_token, self.reception)["color"], "red")  # non signé
+        self.assertEqual(self.scan(self.guest.qr_token + ":faux", self.reception)["color"], "red")
+        self.assertEqual(self.scan("n'importe quoi", self.reception)["color"], "red")
+
+    def test_qr_payload_contains_no_personal_data(self):
+        self.assertNotIn("Koffi", self.guest.qr_payload)
+        self.assertNotIn("0500000010", self.guest.qr_payload)
+
+    def test_offline_list_and_sync(self):
+        data = self.client.get(reverse("events:scan_data", args=[self.event.slug])).json()
+        self.assertIn(self.guest.qr_token, data["guests"])
+        self.assertNotIn("phone", json.dumps(data))
+        resp = self.client.post(
+            reverse("events:scan_sync", args=[self.event.slug]),
+            json.dumps({"scans": [{"payload": self.guest.qr_payload, "ceremony": self.reception.pk, "scanned_at": "2026-12-20T18:05:00+00:00"}]}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.json()["synced"], 1)
+        link = GuestCeremony.objects.get(guest=self.guest, ceremony=self.reception)
+        self.assertEqual(link.arrived_at.isoformat(), "2026-12-20T18:05:00+00:00")
+
+    def test_excel_export(self):
+        self.client.force_login(self.owner)
+        resp = self.client.get(reverse("events:guests_export", args=[self.event.slug]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.content.startswith(b"PK"))

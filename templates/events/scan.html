@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Scan — {{ event.title }}{% endblock %}
+{% block head %}<link rel="manifest" href="{% static 'scan.webmanifest' %}"><meta name="theme-color" content="#111111">{% endblock %}
+{% block body_class %}scan-page{% endblock %}
+{% block header %}{% endblock %}
+{% block footer %}{% endblock %}
+{% block main_class %}scan-main{% endblock %}
+{% block content %}
+<div id="scan-app"
+     data-data-url="{% url 'events:scan_data' event.slug %}"
+     data-check-url="{% url 'events:scan_check' event.slug %}"
+     data-sync-url="{% url 'events:scan_sync' event.slug %}"
+     data-slug="{{ event.slug }}">
+  <div class="scan-top">
+    <a href="{% url 'events:overview' event.slug %}" class="small">←</a>
+    <strong>{{ event.title }}</strong>
+    <span id="net" class="chip">…</span>
+  </div>
+  <label class="small">Cérémonie
+    <select id="ceremony">
+      {% for c in ceremonies %}<option value="{{ c.pk }}">{{ c.name }}{% if c.date %} — {{ c.date|date:"j M" }}{% endif %}</option>{% endfor %}
+    </select>
+  </label>
+  <div class="viewport"><video id="video" playsinline muted></video><canvas id="canvas" hidden></canvas></div>
+  <div id="result" class="result idle">Pointez la caméra vers le QR code</div>
+  <form id="manual" class="manual"><input id="manual-code" placeholder="Ou saisissez le code lu par un autre lecteur"><button class="btn">Vérifier</button></form>
+  <p class="small muted" id="status"></p>
+  <button id="refresh" class="btn btn-small">Recharger la liste</button>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/scan.js' %}"></script>{% endblock %}

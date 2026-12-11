@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="narrow">
+  <h1>Nouvel événement</h1>
+  <form method="post" class="form">{% csrf_token %}
+    {{ form.as_div }}
+    <p class="small muted">Les cérémonies habituelles seront proposées selon le type choisi ; vous pourrez les modifier.</p>
+    <button class="btn btn-primary btn-block">Créer</button>
+  </form>
+</div>
+{% endblock %}

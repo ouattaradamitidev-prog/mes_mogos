@@ -1,0 +1,343 @@
+import secrets
+
+from django.conf import settings
+from django.core import signing
+from django.db import models
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.text import slugify
+
+QR_SALT = "mesmogos.guest-qr"
+
+# Adresses qui ne peuvent pas servir d'adresse d'événement.
+RESERVED_SLUGS = {"admin", "compte", "conditions", "equipe-root", "tableau", "static", "m", "api", "media"}
+
+
+class EventType(models.TextChoices):
+    WEDDING = "mariage", "Mariage"
+    BIRTHDAY = "anniversaire", "Anniversaire"
+    BAPTISM = "bapteme", "Baptême, communion"
+    FUNERAL = "funerailles", "Funérailles"
+    OTHER = "autre", "Autre"
+
+
+# Cérémonies proposées par défaut à la création, par type d'événement.
+DEFAULT_CEREMONIES = {
+    EventType.WEDDING: ["Dot", "Mariage civil", "Mariage religieux", "Réception"],
+    EventType.BIRTHDAY: ["Fête"],
+    EventType.BAPTISM: ["Cérémonie religieuse", "Réception"],
+    EventType.FUNERAL: ["Veillée", "Levée du corps", "Inhumation", "Retrait de deuil"],
+    EventType.OTHER: ["Événement"],
+}
+
+# Vocabulaire par type : on ne présente pas des funérailles comme une fête.
+VOCABULARY = {
+    EventType.FUNERAL: {
+        "invite_verb": "Vous êtes convié(e)",
+        "rsvp": "Confirmer ma présence",
+        "card": "Faire-part",
+        "countdown": "",
+    },
+}
+DEFAULT_VOCABULARY = {
+    "invite_verb": "Vous êtes invité(e)",
+    "rsvp": "Je confirme ma venue",
+    "card": "Carton d'invitation",
+    "countdown": "Plus que",
+}
+
+
+class Plan(models.Model):
+    code = models.SlugField(unique=True)
+    name = models.CharField("nom", max_length=50)
+    price = models.PositiveIntegerField("prix (FCFA)", default=0)
+    max_guests = models.PositiveIntegerField("invités max", null=True, blank=True, help_text="Vide = illimité")
+    max_ceremonies = models.PositiveSmallIntegerField("cérémonies max", null=True, blank=True)
+    qr_codes = models.BooleanField("QR codes et contrôle à l'entrée", default=False)
+    gallery = models.BooleanField("galerie photo", default=False)
+    video = models.BooleanField("vidéos", default=False)
+    storage_gb = models.PositiveSmallIntegerField("stockage (Go)", default=0)
+    retention_months = models.PositiveSmallIntegerField("conservation (mois)", default=0)
+    sms_reminders = models.BooleanField("rappels SMS", default=False)
+    custom_slug = models.BooleanField("adresse personnalisée", default=False)
+    hide_branding = models.BooleanField("sans mention de la plateforme", default=False)
+    order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order"]
+        verbose_name = "formule"
+
+    def __str__(self):
+        return self.name
+
+    @classmethod
+    def free(cls):
+        return cls.objects.get(code="decouverte")
+
+
+class CardTemplate(models.Model):
+    name = models.CharField("nom", max_length=80)
+    event_type = models.CharField("type d'événement", max_length=20, choices=EventType.choices)
+    style = models.SlugField(
+        "style", help_text="Clé de mise en page utilisée par events/cards.py (chic, pagne, festif, sobre…)"
+    )
+    background = models.CharField("couleur de fond", max_length=7, default="#FFFFFF")
+    ink = models.CharField("couleur du texte", max_length=7, default="#222222")
+    accent = models.CharField("couleur d'accent", max_length=7, default="#B8860B")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["event_type", "name"]
+        verbose_name = "modèle de carton"
+
+    def __str__(self):
+        return f"{self.name} ({self.get_event_type_display()})"
+
+
+class Event(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "brouillon", "Brouillon"
+        PUBLISHED = "publie", "Publié"
+        ARCHIVED = "archive", "Archivé"
+
+    class InviteMode(models.TextChoices):
+        OPEN = "ouvert", "Lien ouvert : toute personne qui a le lien peut s'inscrire"
+        LIST = "liste", "Sur liste : seuls les numéros que j'ajoute peuvent s'inscrire"
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="owned_events")
+    event_type = models.CharField("type", max_length=20, choices=EventType.choices)
+    title = models.CharField("titre", max_length=150)
+    slug = models.SlugField("adresse", max_length=80, unique=True)
+    message = models.TextField("mot des organisateurs", blank=True)
+    cover = models.ImageField("photo de couverture", upload_to="covers/", blank=True)
+    primary_color = models.CharField("couleur principale", max_length=7, default="#7A1F3D")
+    secondary_color = models.CharField("couleur secondaire", max_length=7, default="#F4E9D8")
+    card_template = models.ForeignKey(CardTemplate, on_delete=models.SET_NULL, null=True, blank=True)
+    plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="events")
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
+    invite_mode = models.CharField("mode d'invitation", max_length=10, choices=InviteMode.choices, default=InviteMode.OPEN)
+    menu_options = models.CharField(
+        "choix de menu", max_length=255, blank=True, help_text="Séparés par des virgules. Vide = pas de choix."
+    )
+    max_companions = models.PositiveSmallIntegerField("accompagnants max par invité", default=2)
+    gallery_enabled = models.BooleanField("galerie activée", default=True)
+    gallery_published_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "événement"
+
+    def __str__(self):
+        return self.title
+
+    def get_absolute_url(self):
+        return reverse("events:public", args=[self.slug])
+
+    @property
+    def is_funeral(self):
+        return self.event_type == EventType.FUNERAL
+
+    @property
+    def vocabulary(self):
+        return {**DEFAULT_VOCABULARY, **VOCABULARY.get(self.event_type, {})}
+
+    @property
+    def menu_choices(self):
+        return [m.strip() for m in self.menu_options.split(",") if m.strip()]
+
+    @property
+    def gallery_published(self):
+        return self.gallery_published_at is not None
+
+    @property
+    def first_ceremony(self):
+        return self.ceremonies.order_by("date", "time", "order").first()
+
+    def confirmed_headcount(self):
+        """Total de personnes attendues : invités confirmés + accompagnants."""
+        agg = self.guests.filter(status=Guest.Status.CONFIRMED).aggregate(
+            n=models.Count("id"), c=models.Sum("companions")
+        )
+        return (agg["n"] or 0) + (agg["c"] or 0)
+
+    def guest_limit_reached(self):
+        limit = self.plan.max_guests
+        return limit is not None and self.confirmed_headcount() >= limit
+
+    @staticmethod
+    def unique_slug(base):
+        root = slugify(base)[:70] or "evenement"
+        if root in RESERVED_SLUGS:
+            root = f"{root}-evenement"
+        slug, n = root, 2
+        while Event.objects.filter(slug=slug).exists():
+            slug = f"{root}-{n}"
+            n += 1
+        return slug
+
+
+class EventMember(models.Model):
+    class Role(models.TextChoices):
+        COORGANIZER = "coorganisateur", "Co-organisateur"
+        PHOTOGRAPHER = "photographe", "Photographe"
+        CONTROLLER = "controleur", "Contrôleur d'entrée"
+
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="members")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="memberships")
+    role = models.CharField(max_length=20, choices=Role.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [("event", "user", "role")]
+        verbose_name = "membre"
+
+    def __str__(self):
+        return f"{self.user} — {self.get_role_display()} ({self.event})"
+
+
+class MemberInvite(models.Model):
+    """Lien d'invitation pour un co-organisateur, un photographe ou un
+    contrôleur. Le lien est à usage unique."""
+
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="member_invites")
+    role = models.CharField(max_length=20, choices=EventMember.Role.choices)
+    token = models.CharField(max_length=40, unique=True, default=secrets.token_urlsafe)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    created_at = models.DateTimeField(auto_now_add=True)
+    used_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    used_at = models.DateTimeField(null=True, blank=True)
+
+    def get_absolute_url(self):
+        return reverse("events:accept_invite", args=[self.token])
+
+
+class Ceremony(models.Model):
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="ceremonies")
+    name = models.CharField("nom", max_length=100)
+    date = models.DateField("date", null=True, blank=True)
+    time = models.TimeField("heure", null=True, blank=True)
+    venue = models.CharField("lieu", max_length=200, blank=True)
+    address = models.CharField("adresse", max_length=255, blank=True)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    open_registration = models.BooleanField(
+        "ouverte à l'inscription par lien",
+        default=True,
+        help_text="Si décoché, seuls les invités que vous y ajoutez vous-même y sont conviés.",
+    )
+    order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "date", "time"]
+        verbose_name = "cérémonie"
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def maps_url(self):
+        if self.latitude is not None and self.longitude is not None:
+            return f"https://www.google.com/maps/search/?api=1&query={self.latitude},{self.longitude}"
+        if self.venue or self.address:
+            from urllib.parse import quote
+
+            return f"https://www.google.com/maps/search/?api=1&query={quote(f'{self.venue} {self.address}'.strip())}"
+        return ""
+
+
+def new_qr_token():
+    return secrets.token_urlsafe(12)
+
+
+class Guest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "attente", "En attente"
+        CONFIRMED = "confirme", "Confirmé"
+        DECLINED = "refuse", "Refusé"
+
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="guests")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="guest_entries"
+    )
+    name = models.CharField("nom", max_length=150)
+    phone = models.CharField("téléphone", max_length=20)
+    companions = models.PositiveSmallIntegerField("accompagnants", default=0)
+    menu = models.CharField("menu", max_length=100, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    qr_token = models.CharField(max_length=32, unique=True, default=new_qr_token)
+    table = models.CharField("table", max_length=30, blank=True)
+    added_by_organizer = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    ceremonies = models.ManyToManyField(Ceremony, through="GuestCeremony", related_name="guests")
+
+    class Meta:
+        ordering = ["name"]
+        unique_together = [("event", "phone")]
+        verbose_name = "invité"
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def seats(self):
+        return 1 + self.companions
+
+    @property
+    def qr_payload(self):
+        """Contenu du QR code : jeton aléatoire signé, jamais le nom ni le
+        téléphone."""
+        return signing.Signer(salt=QR_SALT).sign(self.qr_token)
+
+    @staticmethod
+    def token_from_payload(payload):
+        try:
+            return signing.Signer(salt=QR_SALT).unsign(payload.strip())
+        except signing.BadSignature:
+            return None
+
+
+class GuestCeremony(models.Model):
+    guest = models.ForeignKey(Guest, on_delete=models.CASCADE, related_name="ceremony_links")
+    ceremony = models.ForeignKey(Ceremony, on_delete=models.CASCADE, related_name="guest_links")
+    arrived_at = models.DateTimeField("arrivé le", null=True, blank=True)
+    scanned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
+    class Meta:
+        unique_together = [("guest", "ceremony")]
+
+
+class Payment(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "attente", "En attente"
+        PAID = "paye", "Payé"
+        FAILED = "echec", "Échec"
+
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="payments")
+    plan = models.ForeignKey(Plan, on_delete=models.PROTECT)
+    payer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    amount = models.PositiveIntegerField("montant (FCFA)")
+    method = models.CharField("moyen", max_length=30, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    reference = models.CharField("référence interne", max_length=40, unique=True, default=secrets.token_hex)
+    provider_reference = models.CharField("référence agrégateur", max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "paiement"
+
+    def mark_paid(self, provider_reference=""):
+        if self.status == self.Status.PAID:
+            return
+        self.status = self.Status.PAID
+        self.paid_at = timezone.now()
+        self.provider_reference = provider_reference or self.provider_reference
+        self.save(update_fields=["status", "paid_at", "provider_reference"])
+        self.event.plan = self.plan
+        self.event.save(update_fields=["plan"])

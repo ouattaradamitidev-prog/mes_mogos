@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "events/_event_nav.html" %}
+<h2>Importer une liste d'invités</h2>
+<form method="post" class="form narrow">{% csrf_token %}{{ form.as_div }}<button class="btn btn-primary">Importer</button></form>
+{% endblock %}

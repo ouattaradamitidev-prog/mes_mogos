@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="narrow center">
+  <h1>Contrôle à l'entrée</h1>
+  <p>Les QR codes et le scan à l'entrée sont inclus à partir de la formule Essentiel.</p>
+  <a class="btn btn-primary" href="{% url 'events:plans' event.slug %}">Voir les formules</a>
+</div>
+{% endblock %}

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "events/_event_nav.html" %}
+<h2>{% if guest %}{{ guest.name }}{% else %}Ajouter un invité{% endif %}</h2>
+<p class="small muted">Utile pour inscrire une personne qui ne le fera pas elle-même : son carton sera imprimable depuis la liste.</p>
+<form method="post" class="form narrow">{% csrf_token %}
+  {{ form.as_div }}
+  <button class="btn btn-primary">Enregistrer</button>
+  {% if guest %}<button class="btn btn-danger" name="delete" value="1" onclick="return confirm('Retirer cet invité ?')">Retirer</button>{% endif %}
+</form>
+{% endblock %}

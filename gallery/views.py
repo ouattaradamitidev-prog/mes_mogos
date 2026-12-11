@@ -1,0 +1,231 @@
+import calendar
+import mimetypes
+import tempfile
+import zipfile
+from datetime import timedelta
+
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.core import signing
+from django.db.models import Sum
+from django.http import FileResponse, Http404, HttpResponseBadRequest, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from events.models import Guest
+from events.permissions import MANAGE, UPLOAD, get_event_for_role, guest_for, roles_for
+from events.services import notify_gallery_published
+
+from .images import build_variants, is_image
+from .models import Album, Media
+
+LINK_SALT = "mesmogos.media-link"
+VIDEO_TYPES = {"video/mp4", "video/quicktime", "video/webm", "video/x-m4v"}
+
+
+def add_months(dt, months):
+    month = dt.month - 1 + months
+    year, month = dt.year + month // 12, month % 12 + 1
+    day = min(dt.day, calendar.monthrange(year, month)[1])
+    return dt.replace(year=year, month=month, day=day)
+
+
+def gallery_expires_at(event):
+    if not event.gallery_published_at or not event.plan.retention_months:
+        return None
+    return add_months(event.gallery_published_at, event.plan.retention_months)
+
+
+def can_view_gallery(user, event):
+    if not user.is_authenticated:
+        return False
+    if user.is_superuser or roles_for(user, event) & UPLOAD:
+        return True
+    guest = guest_for(user, event)
+    return bool(guest and guest.status == Guest.Status.CONFIRMED and event.gallery_published)
+
+
+def media_url(media, variant):
+    token = signing.TimestampSigner(salt=LINK_SALT).sign(f"{media.pk}:{variant}")
+    return reverse("gallery:file", args=[token])
+
+
+def _gallery_available(event):
+    return event.plan.gallery and event.gallery_enabled
+
+
+def _used_bytes(event):
+    return Media.objects.filter(album__event=event).aggregate(s=Sum("size"))["s"] or 0
+
+
+# --- Photographe : dépôt ----------------------------------------------------
+
+
+@login_required
+def upload(request, slug):
+    event = get_event_for_role(request.user, slug, UPLOAD)
+    if not _gallery_available(event):
+        return render(request, "gallery/unavailable.html", {"event": event})
+    if request.method == "POST":
+        title = request.POST.get("title", "").strip()
+        ceremony = event.ceremonies.filter(pk=request.POST.get("ceremony") or None).first()
+        if title or ceremony:
+            Album.objects.create(event=event, ceremony=ceremony, title=title or ceremony.name, order=event.albums.count())
+            messages.success(request, "Album créé.")
+        return redirect("gallery:upload", slug)
+    if not event.albums.exists():
+        for i, c in enumerate(event.ceremonies.all()):
+            Album.objects.create(event=event, ceremony=c, title=c.name, order=i)
+    albums = event.albums.all()
+    limit = event.plan.storage_gb * 1024**3
+    return render(
+        request,
+        "gallery/upload.html",
+        {"event": event, "albums": albums, "used": _used_bytes(event), "limit": limit, "video": event.plan.video},
+    )
+
+
+@login_required
+@require_POST
+def upload_file(request, slug):
+    """Reçoit UN fichier. Le navigateur envoie les fichiers un par un et
+    renvoie automatiquement ceux qui échouent (coupure de réseau)."""
+    event = get_event_for_role(request.user, slug, UPLOAD)
+    if not _gallery_available(event):
+        return JsonResponse({"error": "Galerie non disponible avec cette formule."}, status=403)
+    album = get_object_or_404(Album, pk=request.POST.get("album"), event=event)
+    f = request.FILES.get("file")
+    if not f:
+        return HttpResponseBadRequest()
+    limit = event.plan.storage_gb * 1024**3
+    if limit and _used_bytes(event) + f.size > limit:
+        return JsonResponse({"error": "Espace de stockage de la formule épuisé."}, status=413)
+
+    content_type = (f.content_type or mimetypes.guess_type(f.name)[0] or "").lower()
+    if content_type in VIDEO_TYPES:
+        if not event.plan.video:
+            return JsonResponse({"error": "Les vidéos ne sont pas incluses dans cette formule."}, status=403)
+        kind = Media.Kind.VIDEO
+    elif is_image(f):
+        kind = Media.Kind.PHOTO
+    else:
+        return JsonResponse({"error": "Format non reconnu."}, status=415)
+
+    media = Media(album=album, kind=kind, original_name=f.name[:255], size=f.size, uploaded_by=request.user)
+    media.original.save(f.name, f, save=False)
+    if kind == Media.Kind.PHOTO:
+        watermark = request.user.name if request.POST.get("watermark") == "1" else ""
+        build_variants(media, watermark)
+    media.save()
+    return JsonResponse({"id": media.pk, "thumb": media_url(media, "thumb") if media.thumb else None})
+
+
+# --- Organisateur : validation et publication ------------------------------
+
+
+@login_required
+def manage(request, slug):
+    event = get_event_for_role(request.user, slug, MANAGE)
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "toggle":
+            media = get_object_or_404(Media, pk=request.POST.get("media"), album__event=event)
+            media.hidden = not media.hidden
+            media.save(update_fields=["hidden"])
+            if request.headers.get("HX-Request"):
+                return render(request, "gallery/_manage_tile.html", {"m": media, "event": event, "url": media_url(media, "thumb")})
+        elif action == "publish" and not event.gallery_published:
+            event.gallery_published_at = timezone.now()
+            event.save(update_fields=["gallery_published_at"])
+            notify_gallery_published(request, event)
+            messages.success(request, "Galerie publiée. Les invités ont été prévenus par SMS.")
+        elif action == "unpublish":
+            event.gallery_published_at = None
+            event.save(update_fields=["gallery_published_at"])
+            messages.success(request, "Galerie dépubliée.")
+        return redirect("gallery:manage", slug)
+    albums = [
+        (album, [(m, media_url(m, "thumb")) for m in album.media.all()])
+        for album in event.albums.prefetch_related("media")
+    ]
+    return render(
+        request,
+        "gallery/manage.html",
+        {"event": event, "albums": albums, "expires_at": gallery_expires_at(event)},
+    )
+
+
+@login_required
+def download_zip(request, slug):
+    event = get_event_for_role(request.user, slug, MANAGE)
+    tmp = tempfile.SpooledTemporaryFile(max_size=50 * 1024**2)
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as zf:
+        for album in event.albums.all():
+            for i, m in enumerate(album.media.all(), start=1):
+                with m.original.open("rb") as fh:
+                    zf.writestr(f"{album.title}/{i:04d}-{m.original_name}", fh.read())
+    tmp.seek(0)
+    return FileResponse(tmp, as_attachment=True, filename=f"galerie-{event.slug}.zip")
+
+
+# --- Invités : consultation -------------------------------------------------
+
+
+def view(request, slug):
+    from events.views_public import _visible_event
+
+    event = _visible_event(request, slug)
+    if not _gallery_available(event):
+        raise Http404
+    if not request.user.is_authenticated:
+        return redirect(f"{reverse('accounts:login')}?next={request.path}")
+    expires_at = gallery_expires_at(event)
+    if expires_at and expires_at < timezone.now():
+        return render(request, "gallery/expired.html", {"event": event})
+    if not can_view_gallery(request.user, event):
+        if not event.gallery_published and guest_for(request.user, event):
+            return render(request, "gallery/not_yet.html", {"event": event})
+        messages.info(request, "La galerie est réservée aux invités inscrits.")
+        return redirect("events:register", slug)
+    albums = []
+    for album in event.albums.prefetch_related("media"):
+        items = [
+            {
+                "m": m,
+                "thumb": media_url(m, "thumb") if m.thumb else None,
+                "web": media_url(m, "web" if m.web else "original"),
+                "download": media_url(m, "original"),
+            }
+            for m in album.media.all()
+            if not m.hidden
+        ]
+        if items:
+            albums.append((album, items))
+    return render(request, "gallery/view.html", {"event": event, "albums": albums, "expires_at": expires_at})
+
+
+def media_file(request, token):
+    """Sert un média via un lien signé qui expire (MEDIA_LINK_MAX_AGE) ET
+    uniquement à une personne qui a accès à la galerie."""
+    try:
+        value = signing.TimestampSigner(salt=LINK_SALT).unsign(token, max_age=timedelta(seconds=settings.MEDIA_LINK_MAX_AGE))
+        pk, variant = value.split(":")
+    except (signing.BadSignature, ValueError):
+        raise Http404
+    media = get_object_or_404(Media.objects.select_related("album__event__plan"), pk=pk)
+    event = media.album.event
+    if not can_view_gallery(request.user, event):
+        raise Http404
+    if media.hidden and not roles_for(request.user, event) & UPLOAD:
+        raise Http404
+    field = {"thumb": media.thumb, "web": media.web, "original": media.original}.get(variant)
+    if not field:
+        raise Http404
+    as_attachment = variant == "original" and request.GET.get("dl") == "1"
+    resp = FileResponse(field.open("rb"), as_attachment=as_attachment, filename=media.original_name or None)
+    resp["Cache-Control"] = "private, max-age=300"
+    resp["X-Robots-Tag"] = "noindex"
+    return resp

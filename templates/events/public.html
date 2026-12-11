@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ event.title }}{% endblock %}
+{% block head %}{% include "events/_event_theme.html" %}
+<meta property="og:title" content="{{ event.title }}">
+<meta property="og:description" content="{{ event.vocabulary.invite_verb }} — inscrivez-vous pour recevoir votre {{ event.vocabulary.card|lower }}.">
+{% endblock %}
+{% block body_class %}event-page{% if event.is_funeral %} funeral{% endif %}{% endblock %}
+{% block content %}
+{% if is_preview %}<p class="msg msg-warning">Aperçu : cette page n'est pas encore publiée.</p>{% endif %}
+<section class="event-hero">
+  {% if event.cover %}<div class="cover-wrap"><img class="cover" src="{% url 'events:cover' event.slug %}" alt=""></div>{% endif %}
+  <h1>{{ event.title }}</h1>
+  {% if event.message %}<p class="event-message">{{ event.message|linebreaksbr }}</p>{% endif %}
+  {% if first.date and event.vocabulary.countdown %}
+    <p class="countdown" data-date="{{ first.date|date:'Y-m-d' }}T{{ first.time|time:'H:i'|default:'00:00' }}"></p>
+  {% endif %}
+</section>
+
+<section class="program">
+  <h2>Programme</h2>
+  {% for c in ceremonies %}
+  <div class="card ceremony">
+    <h3>{{ c.name }}</h3>
+    <p>{{ c.date|date:"l j F Y"|default:"Date à préciser" }}{% if c.time %} · {{ c.time|time:"H\hi" }}{% endif %}</p>
+    {% if c.venue %}<p class="muted">{{ c.venue }}{% if c.address %}, {{ c.address }}{% endif %}</p>{% endif %}
+    {% if c.maps_url %}<a href="{{ c.maps_url }}" target="_blank" rel="noopener">Voir le plan</a>{% endif %}
+  </div>
+  {% endfor %}
+</section>
+
+<section class="cta">
+  {% if guest %}
+    <p>Vous êtes inscrit(e) : <strong>{{ guest.get_status_display }}</strong>.</p>
+    <a class="btn btn-event btn-block" href="{% url 'events:my_card' event.slug %}">Voir mon {{ event.vocabulary.card|lower }}</a>
+    <a class="small" href="{% url 'events:register' event.slug %}">Modifier ma réponse</a>
+  {% else %}
+    <a class="btn btn-event btn-block" href="{% url 'events:register' event.slug %}">{{ event.vocabulary.rsvp }}</a>
+  {% endif %}
+  {% if event.gallery_published and event.gallery_enabled and event.plan.gallery %}
+    <a class="btn btn-block mt" href="{% url 'gallery:view' event.slug %}">Voir les photos</a>
+  {% endif %}
+</section>
+{% endblock %}
+{% block footer %}
+<footer class="footer">{% if not event.plan.hide_branding %}Créé avec <a href="{% url 'home' %}">{{ PLATFORM_NAME }}</a>{% endif %}</footer>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){var el=document.querySelector('.countdown');if(!el)return;var t=new Date(el.dataset.date);
+function tick(){var d=t-new Date();if(d<=0){el.textContent="C'est le grand jour !";return;}
+var j=Math.floor(d/864e5),h=Math.floor(d%864e5/36e5),m=Math.floor(d%36e5/6e4);
+el.textContent="{{ event.vocabulary.countdown }} "+j+" j "+h+" h "+m+" min";}tick();setInterval(tick,30000);})();
+</script>
+{% endblock %}

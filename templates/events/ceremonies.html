@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "events/_event_nav.html" %}
+<ul class="list">
+  {% for c in event.ceremonies.all %}
+  <li class="row-between">
+    <div><strong>{{ c.name }}</strong><br><span class="small muted">{{ c.date|date:"l j F Y"|default:"Date à préciser" }}{% if c.time %} à {{ c.time|time:"H\hi" }}{% endif %}{% if c.venue %} · {{ c.venue }}{% endif %}{% if not c.open_registration %} · sur invitation de l'organisateur{% endif %}</span></div>
+    <a class="btn btn-small" href="{% url 'events:ceremony_edit' event.slug c.pk %}">Modifier</a>
+  </li>
+  {% empty %}<li class="muted">Aucune cérémonie.</li>
+  {% endfor %}
+</ul>
+{% if can_add %}
+<h2>Ajouter une cérémonie</h2>
+<form method="post" class="form narrow">{% csrf_token %}{{ form.as_div }}<button class="btn btn-primary">Ajouter</button></form>
+{% else %}
+<p class="muted">Votre formule permet {{ event.plan.max_ceremonies }} cérémonie. <a href="{% url 'events:plans' event.slug %}">Changer de formule</a></p>
+{% endif %}
+{% endblock %}

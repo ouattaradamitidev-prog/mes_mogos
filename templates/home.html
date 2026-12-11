@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block robots %}index, follow{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Invitez vos proches par un simple lien</h1>
+  <p class="lead">Mariage, anniversaire, baptême, funérailles : vos invités s'inscrivent depuis leur téléphone, reçoivent leur carton avec QR code, puis retrouvent les photos du photographe après la cérémonie.</p>
+  <a class="btn btn-primary" href="{% url 'events:create' %}">Créer mon événement</a>
+</section>
+<section>
+  <h2>Comment ça marche</h2>
+  <ol class="steps">
+    <li>Vous créez l'événement et choisissez le carton.</li>
+    <li>Vous partagez le lien sur WhatsApp.</li>
+    <li>Chaque invité s'inscrit et télécharge son carton personnel.</li>
+    <li>Le jour J, le QR code est scanné à l'entrée.</li>
+    <li>Le photographe dépose les photos, vos invités les retrouvent.</li>
+  </ol>
+</section>
+<section>
+  <h2>Formules</h2>
+  <div class="plans">
+    {% for p in plans %}
+    <div class="card plan">
+      <h3>{{ p.name }}</h3>
+      <p class="price">{% if p.price %}{{ p.price }} FCFA{% else %}Gratuit{% endif %}</p>
+      <ul class="small">
+        <li>{% if p.max_guests %}Jusqu'à {{ p.max_guests }} invités{% else %}Invités illimités{% endif %}</li>
+        {% if p.max_ceremonies %}<li>{{ p.max_ceremonies }} cérémonie</li>{% else %}<li>Plusieurs cérémonies</li>{% endif %}
+        {% if p.qr_codes %}<li>QR codes et contrôle à l'entrée</li>{% endif %}
+        {% if p.gallery %}<li>Galerie photo{% if p.video %} et vidéo{% endif %} pendant {{ p.retention_months }} mois</li>{% endif %}
+        {% if p.sms_reminders %}<li>Rappels par SMS</li>{% endif %}
+        {% if p.custom_slug %}<li>Adresse personnalisée</li>{% endif %}
+        {% if p.hide_branding %}<li>Sans mention de la plateforme</li>{% endif %}
+      </ul>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

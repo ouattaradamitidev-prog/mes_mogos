@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "events/_event_nav.html" %}
+
+<section class="card">
+  <h2>Lien à partager</h2>
+  <div class="share">
+    <input type="text" readonly value="{{ public_url }}" onclick="this.select()">
+    <a class="btn btn-whatsapp" target="_blank" rel="noopener" href="https://wa.me/?text={{ share_text|urlencode }}">Partager sur WhatsApp</a>
+  </div>
+  <form method="post" action="{% url 'events:publish' event.slug %}" class="mt">{% csrf_token %}
+    {% if event.status == "publie" %}
+      <span class="chip chip-ok">Page publiée</span> <button class="linklike">Repasser en brouillon</button>
+    {% else %}
+      <span class="chip">Brouillon : seuls les organisateurs voient la page</span>
+      <button class="btn btn-primary">Publier la page</button>
+    {% endif %}
+    <a href="{{ event.get_absolute_url }}" target="_blank">Voir la page</a>
+  </form>
+</section>
+
+<section class="stats">
+  <div class="stat"><span>{{ totals.confirmed }}</span>confirmés</div>
+  <div class="stat"><span>{{ totals.pending }}</span>en attente</div>
+  <div class="stat"><span>{{ totals.declined }}</span>refusés</div>
+  <div class="stat"><span>{{ headcount }}</span>personnes attendues{% if event.plan.max_guests %} / {{ event.plan.max_guests }}{% endif %}</div>
+</section>
+
+<section class="card">
+  <h2>Par cérémonie</h2>
+  <table class="table">
+    <thead><tr><th>Cérémonie</th><th>Date</th><th>Invités</th><th>Personnes</th><th>Arrivés</th></tr></thead>
+    <tbody>
+    {% for row in per_ceremony %}
+      <tr><td>{{ row.ceremony.name }}</td><td>{{ row.ceremony.date|date:"j M Y"|default:"—" }}</td><td>{{ row.guests }}</td><td>{{ row.people }}</td><td>{{ row.arrived }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <a class="btn" href="{% url 'events:guests_export' event.slug %}">Exporter en Excel</a>
+</section>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "events/_event_nav.html" %}
+<h2>{{ ceremony.name }}</h2>
+<form method="post" class="form narrow">{% csrf_token %}
+  {{ form.as_div }}
+  <button class="btn btn-primary">Enregistrer</button>
+  <button class="btn btn-danger" name="delete" value="1" onclick="return confirm('Supprimer cette cérémonie ?')">Supprimer</button>
+</form>
+{% endblock %}

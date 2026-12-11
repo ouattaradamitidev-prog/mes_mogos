@@ -1,0 +1,190 @@
+/* Contrôle à l'entrée, utilisable hors ligne.
+ * - La liste des invités est gardée dans localStorage.
+ * - Un scan est d'abord vérifié localement (réponse immédiate, même sans réseau),
+ *   puis confirmé par le serveur quand il est joignable.
+ * - Les scans faits hors ligne sont mis en file d'attente et synchronisés.
+ */
+(function () {
+  "use strict";
+  var app = document.getElementById("scan-app");
+  var slug = app.dataset.slug;
+  var KEY = "mesmogos.scan." + slug;
+  var QKEY = KEY + ".queue";
+  var csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || "";
+  var els = {
+    video: document.getElementById("video"),
+    canvas: document.getElementById("canvas"),
+    result: document.getElementById("result"),
+    ceremony: document.getElementById("ceremony"),
+    status: document.getElementById("status"),
+    net: document.getElementById("net"),
+  };
+  var data = JSON.parse(localStorage.getItem(KEY) || "null");
+  var queue = JSON.parse(localStorage.getItem(QKEY) || "[]");
+  var last = { payload: null, at: 0 };
+
+  function save() {
+    localStorage.setItem(KEY, JSON.stringify(data));
+    localStorage.setItem(QKEY, JSON.stringify(queue));
+    els.status.textContent =
+      (data ? Object.keys(data.guests).length + " invités en mémoire" : "Liste non chargée") +
+      (queue.length ? " · " + queue.length + " scan(s) à synchroniser" : "");
+  }
+
+  function setNet() {
+    els.net.textContent = navigator.onLine ? "En ligne" : "Hors ligne";
+    els.net.className = "chip " + (navigator.onLine ? "chip-ok" : "chip-attente");
+  }
+
+  function post(url, body) {
+    return fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": csrf },
+      credentials: "same-origin",
+      body: JSON.stringify(body),
+    }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
+  }
+
+  function loadList() {
+    return fetch(app.dataset.dataUrl, { credentials: "same-origin" })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (fresh) {
+        // Conserver les arrivées locales pas encore synchronisées.
+        queue.forEach(function (s) {
+          var g = fresh.guests[tokenOf(s.payload)];
+          if (g && g.ceremonies[s.ceremony] === null) g.ceremonies[s.ceremony] = s.scanned_at;
+        });
+        data = fresh; save();
+      })
+      .catch(function () { save(); });
+  }
+
+  function sync() {
+    if (!queue.length || !navigator.onLine) return Promise.resolve();
+    var batch = queue.slice();
+    return post(app.dataset.syncUrl, { scans: batch }).then(function () {
+      queue = queue.slice(batch.length); save();
+    }).catch(function () {});
+  }
+
+  function tokenOf(payload) {
+    var i = payload.lastIndexOf(":");
+    return i > 0 ? payload.slice(0, i) : payload;
+  }
+
+  function time(iso) {
+    var d = new Date(iso);
+    return d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function show(r) {
+    var html = "<div class='r-title'>" + r.title + "</div>";
+    if (r.name) html += "<div class='r-name'>" + escapeHtml(r.name) + "</div>";
+    if (r.result === "ok") html += "<div>" + r.seats + " place(s)" + (r.table ? " · Table " + escapeHtml(r.table) : "") + "</div>";
+    if (r.result === "already") html += "<div>Premier passage à " + time(r.first_scan) + "</div>";
+    if (r.result === "wrong_ceremony") html += "<div>Invité à : " + escapeHtml((r.ceremonies || []).join(", ")) + "</div>";
+    els.result.className = "result " + r.color;
+    els.result.innerHTML = html;
+    if (navigator.vibrate) navigator.vibrate(r.color === "green" ? 80 : [80, 60, 80]);
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function localCheck(payload, ceremony) {
+    var g = data && data.guests[tokenOf(payload)];
+    if (!g) return { result: "unknown", color: "red", title: "QR code inconnu" };
+    var base = { name: g.name, seats: g.seats, table: g.table };
+    if (!(ceremony in g.ceremonies)) {
+      var names = Object.keys(g.ceremonies).map(function (id) { return data.ceremonies[id]; });
+      return Object.assign(base, { result: "wrong_ceremony", color: "orange", title: "Pas invité à cette cérémonie", ceremonies: names });
+    }
+    if (g.ceremonies[ceremony]) {
+      return Object.assign(base, { result: "already", color: "orange", title: "QR code déjà scanné", first_scan: g.ceremonies[ceremony] });
+    }
+    return Object.assign(base, { result: "ok", color: "green", title: "Bienvenue" });
+  }
+
+  function handle(payload) {
+    payload = (payload || "").trim();
+    if (!payload) return;
+    var now = Date.now();
+    if (payload === last.payload && now - last.at < 4000) return;
+    last = { payload: payload, at: now };
+    var ceremony = els.ceremony.value;
+    var local = localCheck(payload, ceremony);
+    show(local);
+    if (local.result === "ok") {
+      var at = new Date().toISOString();
+      data.guests[tokenOf(payload)].ceremonies[ceremony] = at;
+      save();
+      if (navigator.onLine) {
+        post(app.dataset.checkUrl, { payload: payload, ceremony: ceremony })
+          .then(function (server) { if (server.result !== "ok") show(server); })
+          .catch(function () { queue.push({ payload: payload, ceremony: ceremony, scanned_at: at }); save(); });
+      } else {
+        queue.push({ payload: payload, ceremony: ceremony, scanned_at: at }); save();
+      }
+    } else if (local.result === "unknown" && navigator.onLine) {
+      // Invité inscrit après le chargement de la liste ? Le serveur tranche.
+      post(app.dataset.checkUrl, { payload: payload, ceremony: ceremony }).then(show).catch(function () {});
+    }
+  }
+
+  // --- Caméra ---
+  var detector = null, jsQRReady = false;
+  function startCamera() {
+    if (!navigator.mediaDevices) { els.result.textContent = "Caméra indisponible : utilisez la saisie manuelle."; return; }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } }).then(function (stream) {
+      els.video.srcObject = stream; els.video.play();
+      if ("BarcodeDetector" in window) {
+        detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+      } else {
+        var s = document.createElement("script");
+        s.src = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js";
+        s.onload = function () { jsQRReady = true; };
+        document.head.appendChild(s);
+      }
+      requestAnimationFrame(loop);
+    }).catch(function () { els.result.textContent = "Accès à la caméra refusé : utilisez la saisie manuelle."; });
+  }
+
+  var busy = false;
+  function loop() {
+    if (!busy && els.video.readyState >= 2) {
+      busy = true;
+      if (detector) {
+        detector.detect(els.video).then(function (codes) {
+          if (codes.length) handle(codes[0].rawValue);
+        }).catch(function () {}).finally(function () { busy = false; });
+      } else if (jsQRReady) {
+        var c = els.canvas, w = els.video.videoWidth, h = els.video.videoHeight;
+        c.width = w; c.height = h;
+        var ctx = c.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(els.video, 0, 0, w, h);
+        var code = window.jsQR(ctx.getImageData(0, 0, w, h).data, w, h);
+        if (code) handle(code.data);
+        busy = false;
+      } else { busy = false; }
+    }
+    setTimeout(function () { requestAnimationFrame(loop); }, 200);
+  }
+
+  document.getElementById("manual").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var input = document.getElementById("manual-code");
+    last.payload = null;
+    handle(input.value); input.value = "";
+  });
+  document.getElementById("refresh").addEventListener("click", function () { sync().then(loadList); });
+  window.addEventListener("online", function () { setNet(); sync().then(loadList); });
+  window.addEventListener("offline", setNet);
+  setInterval(sync, 30000);
+
+  setNet(); save();
+  sync().then(loadList);
+  startCamera();
+})();
