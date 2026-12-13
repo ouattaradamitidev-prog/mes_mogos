@@ -6,7 +6,12 @@ Hub2 qui :
   1. crée la transaction chez l'agrégateur et renvoie l'URL de paiement ;
   2. reçoit la confirmation sur payment_webhook, la VÉRIFIE auprès de l'API
      de l'agrégateur (ne jamais croire le contenu du webhook seul), puis
-     appelle payment.mark_paid().
+     appelle payment.mark_paid() ;
+  3. annule chez l'agrégateur, dans cancel(), une transaction remplacée par
+     un nouveau paiement (le lien de paiement de l'ancienne ne doit plus
+     marcher). Si l'agrégateur ne sait pas annuler, ne rien faire : un
+     paiement confirmé malgré tout est enregistré et la somme payée en trop
+     est marquée « à rembourser » (admin, filtre « À rembourser »).
 """
 
 import json
@@ -36,6 +41,9 @@ class FakeBackend:
     def verify(self, payload):
         return None
 
+    def cancel(self, payment):
+        """Rien à annuler : le paiement de test est validé tout de suite."""
+
 
 BACKENDS = {"fake": FakeBackend}
 
@@ -47,6 +55,15 @@ def get_backend():
 def start_payment(request, payment):
     """Renvoie l'URL vers laquelle rediriger l'organisateur."""
     return get_backend().start(request, payment)
+
+
+def cancel_payment(payment):
+    """Annule chez l'agrégateur un paiement remplacé. Une erreur ici ne doit
+    pas bloquer le nouveau paiement : mark_paid gère un éventuel doublon."""
+    try:
+        get_backend().cancel(payment)
+    except Exception:
+        logger.exception("Annulation du paiement %s impossible chez l'agrégateur", payment.reference)
 
 
 @csrf_exempt

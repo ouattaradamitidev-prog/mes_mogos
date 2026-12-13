@@ -48,7 +48,7 @@ py -m venv .venv
 | Contrôle à l'entrée | Page de scan (caméra du navigateur), vert / orange / rouge, liste gardée hors ligne, synchronisation au retour du réseau ; service worker (`/tableau/<slug>/scan/sw.js`) qui garde la page, jsQR, le CSS et les polices sur le téléphone : la page s'ouvre sans réseau une fois visitée en ligne |
 | Bibliothèques | HTMX et jsQR hébergés sur le site (`static/vendor/`, sources et empreintes dans `SOURCES.md`) ; plus de CDN dans l'application (la landing charge encore GSAP et Lenis depuis jsDelivr) |
 | Galerie | Dépôt par glisser-déposer avec nouvel essai automatique, albums par cérémonie, versions allégées, filigrane optionnel, masquage puis publication, SMS « les photos sont en ligne », liens signés qui expirent, ZIP pour l'organisateur |
-| Formules | Découverte, Essentiel, Premium, Prestige ; limites appliquées (invités, cérémonies, QR, galerie, vidéo, stockage, adresse personnalisée, mention de la plateforme). La limite d'invités tient même avec des inscriptions simultanées (verrou sur l'événement) et s'applique aussi aux confirmations faites par l'organisateur. L'interface n'affiche que ce que la formule payée inclut (onglets Galerie et Scan, rôles Photographe et Contrôleur, adresse personnalisée, réglage de la galerie, placement du QR code), et le serveur refuse le reste. Une formule n'est activée qu'au paiement confirmé, et un paiement confirmé en retard pour une formule inférieure ne la fait pas redescendre |
+| Formules | Découverte, Essentiel, Premium, Prestige ; limites appliquées (invités, cérémonies, QR, galerie, vidéo, stockage, adresse personnalisée, mention de la plateforme). La limite d'invités tient même avec des inscriptions simultanées (verrou sur l'événement) et s'applique aussi aux confirmations faites par l'organisateur. L'interface n'affiche que ce que la formule payée inclut (onglets Galerie et Scan, rôles Photographe et Contrôleur, adresse personnalisée, réglage de la galerie, placement du QR code), et le serveur refuse le reste. Une formule n'est activée qu'au paiement confirmé, et un paiement confirmé en retard pour une formule inférieure ne la fait pas redescendre. Un seul paiement en cours par événement : en commencer un nouveau annule le précédent (et chez l'agrégateur, via `cancel()` du backend). Si l'organisateur paie quand même les deux, l'argent est enregistré et la somme en trop est marquée « à rembourser » : message sur la page Formule, filtre « À rembourser » et action « Marquer comme remboursé » dans l'admin |
 | Tâches | `send_reminders` (rappel la veille), `purge_expired` (fin de conservation, anonymisation, codes et adresses IP de plus de 7 jours, comptes inactifs si `ACCOUNT_INACTIVE_MONTHS` > 0) |
 | Contrôle de configuration | `manage.py check --deploy` signale les réglages de développement oubliés : SMS ou e-mails non envoyés, paiement factice, proxy, clé secrète |
 
@@ -68,7 +68,9 @@ son identité.
    ne partent pas.
 3. **Paiement** : backend CinetPay, PayDunya ou Hub2 dans `events/payments.py`
    (le backend `fake` est refusé quand `DEBUG=false`). Vérifier chaque webhook
-   auprès de l'API de l'agrégateur.
+   auprès de l'API de l'agrégateur, et annuler dans `cancel()` une transaction
+   remplacée par un nouveau paiement. Les trop-perçus se remboursent chez
+   l'agrégateur, puis se marquent « remboursé » dans l'admin.
 4. **Stockage des médias** : `django-storages` vers Cloudflare R2 ou Backblaze B2,
    plus un CDN.
 5. **Celery + Redis** : sortir des requêtes la génération des cartons, des miniatures,

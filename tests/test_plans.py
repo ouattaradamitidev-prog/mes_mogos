@@ -101,9 +101,12 @@ class PlanFeaturesTests(TestCase):
         cheap = Payment.objects.create(event=event, plan=essentiel, payer=self.owner, amount=15000)
         rich = Payment.objects.create(event=event, plan=premium, payer=self.owner, amount=35000)
         rich.mark_paid()
-        cheap.mark_paid()
+        with self.assertLogs("mesmogos", "ERROR"):
+            cheap.mark_paid()  # payé en trop : à rembourser
         event.refresh_from_db()
+        cheap.refresh_from_db()
         self.assertEqual(event.plan, premium)
+        self.assertEqual(cheap.refund_amount, 15000)
 
     def test_unpaid_upgrade_unlocks_nothing(self):
         event = make_event(self.owner, plan="decouverte")

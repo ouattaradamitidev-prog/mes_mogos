@@ -415,27 +415,45 @@ def accept_invite(request, token):
 def plans(request, slug):
     event = get_event_for_role(request.user, slug, MANAGE)
     can_pay = OWNER in roles_for(request.user, event)
-    return render(request, "events/plans.html", {"event": event, "plans": Plan.objects.all(), "can_pay": can_pay})
+    refunds = [p for p in event.payments.filter(refund_amount__gt=0, refunded_at__isnull=True)] if can_pay else []
+    return render(
+        request,
+        "events/plans.html",
+        {"event": event, "plans": Plan.objects.all(), "can_pay": can_pay, "refunds": refunds},
+    )
 
 
 @login_required
 @require_POST
 def pay(request, slug, code):
-    from .payments import start_payment
+    from .payments import cancel_payment, start_payment
 
     event = get_event_for_role(request.user, slug, PAY)
     plan = get_object_or_404(Plan, code=code)
-    if plan.price <= event.plan.price:
-        messages.info(request, "Vous avez déjà cette formule ou une formule supérieure.")
-        return redirect("events:plans", slug)
-    payment = Payment.objects.create(event=event, plan=plan, payer=request.user, amount=plan.price - event.plan.price)
+    with transaction.atomic():
+        event = Event.objects.select_for_update().select_related("plan").get(pk=event.pk)
+        if plan.price <= event.plan.price:
+            messages.info(request, "Vous avez déjà cette formule ou une formule supérieure.")
+            return redirect("events:plans", slug)
+        # Un seul paiement en cours par événement : le précédent (onglet
+        # abandonné, autre formule) est annulé avant d'en ouvrir un nouveau.
+        superseded = list(event.payments.filter(status=Payment.Status.PENDING))
+        event.payments.filter(pk__in=[p.pk for p in superseded]).update(status=Payment.Status.CANCELLED)
+        payment = Payment.objects.create(event=event, plan=plan, payer=request.user, amount=plan.price - event.plan.price)
+    for old in superseded:
+        cancel_payment(old)
     return redirect(start_payment(request, payment))
 
 
 @login_required
 def payment_return(request, reference):
     payment = get_object_or_404(Payment, reference=reference, payer=request.user)
-    if payment.status == Payment.Status.PAID:
+    if payment.status == Payment.Status.PAID and payment.refund_pending:
+        messages.warning(
+            request,
+            f"Paiement reçu, mais vous aviez déjà payé : {payment.refund_amount} FCFA vous seront remboursés.",
+        )
+    elif payment.status == Payment.Status.PAID:
         messages.success(request, f"Paiement reçu : formule {payment.plan.name} activée.")
     elif payment.status == Payment.Status.FAILED:
         messages.error(request, "Le paiement n'a pas abouti.")

@@ -1,10 +1,12 @@
+import logging
 import secrets
 import uuid
 
 from django.conf import settings
 from django.core import signing
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, transaction
+from django.db.models import Sum
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
@@ -364,6 +366,7 @@ class Payment(models.Model):
         PENDING = "attente", "En attente"
         PAID = "paye", "Payé"
         FAILED = "echec", "Échec"
+        CANCELLED = "annule", "Annulé (remplacé par un nouveau paiement)"
 
     event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="payments")
     plan = models.ForeignKey(Plan, on_delete=models.PROTECT)
@@ -375,21 +378,47 @@ class Payment(models.Model):
     provider_reference = models.CharField("référence agrégateur", max_length=100, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     paid_at = models.DateTimeField(null=True, blank=True)
+    refund_amount = models.PositiveIntegerField(
+        "à rembourser (FCFA)", default=0, help_text="Somme payée en trop : à rendre à l'organisateur."
+    )
+    refunded_at = models.DateTimeField("remboursé le", null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
         verbose_name = "paiement"
 
+    @property
+    def refund_pending(self):
+        return self.refund_amount > 0 and self.refunded_at is None
+
     def mark_paid(self, provider_reference=""):
-        if self.status == self.Status.PAID:
-            return
-        self.status = self.Status.PAID
-        self.paid_at = timezone.now()
-        self.provider_reference = provider_reference or self.provider_reference
-        self.save(update_fields=["status", "paid_at", "provider_reference"])
-        # Un paiement confirmé tard pour une formule inférieure ne doit pas
-        # faire perdre une formule supérieure déjà payée.
-        event = Event.objects.select_related("plan").get(pk=self.event_id)
-        if self.plan.price > event.plan.price:
-            event.plan = self.plan
-            event.save(update_fields=["plan"])
+        """Enregistre l'argent reçu (même pour un paiement annulé : il a été
+        payé quand même), active la formule si elle est supérieure, et
+        calcule ce qui a été payé en trop."""
+        with transaction.atomic():
+            event = Event.objects.select_for_update().select_related("plan").get(pk=self.event_id)
+            payment = Payment.objects.select_for_update().select_related("plan").get(pk=self.pk)
+            if payment.status == self.Status.PAID:
+                self.refresh_from_db()
+                return
+            payment.status = self.Status.PAID
+            payment.paid_at = timezone.now()
+            payment.provider_reference = provider_reference or payment.provider_reference
+            # Un paiement confirmé tard pour une formule inférieure ne doit
+            # pas faire perdre une formule supérieure déjà payée.
+            if payment.plan.price > event.plan.price:
+                event.plan = payment.plan
+                event.save(update_fields=["plan"])
+            # Tout ce qui dépasse le prix de la formule active est à rendre.
+            others = event.payments.filter(status=self.Status.PAID).exclude(pk=payment.pk)
+            totals = others.aggregate(paid=Sum("amount"), refunded=Sum("refund_amount"))
+            net = (totals["paid"] or 0) - (totals["refunded"] or 0) + payment.amount
+            excess = net - event.plan.price
+            if excess > 0:
+                payment.refund_amount = min(payment.amount, excess)
+                logging.getLogger("mesmogos").error(
+                    "Paiement en double %s (événement %s) : %s FCFA à rembourser",
+                    payment.reference, event.pk, payment.refund_amount,
+                )
+            payment.save(update_fields=["status", "paid_at", "provider_reference", "refund_amount"])
+        self.refresh_from_db()

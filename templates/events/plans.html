@@ -2,6 +2,9 @@
 {% block content %}
 {% include "events/_event_nav.html" %}
 <h2>Formule</h2>
+{% for p in refunds %}
+  <p class="msg msg-warning">Paiement en double du {{ p.paid_at|date:"j F Y" }} : {{ p.refund_amount|intcomma }} FCFA vous seront remboursés sur le moyen de paiement utilisé.</p>
+{% endfor %}
 <div class="plans">
   {% for p in plans %}
   <div class="card plan {% if p == event.plan %}current{% endif %}">
