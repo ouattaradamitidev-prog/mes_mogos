@@ -4,7 +4,7 @@ import io
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Q, Sum
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -26,11 +26,16 @@ from .forms import (
 )
 from .models import Ceremony, Event, EventMember, Guest, GuestCeremony, MemberInvite, Payment, Plan
 from .permissions import MANAGE, OWNER, PAY, PHOTOGRAPHER, SCAN, events_for, get_event_for_role, roles_for
-from .services import absolute, create_event
+from .services import absolute, create_event, lock_event
 
 
 @login_required
 def dashboard(request):
+    """Tableau de bord : réservé à ceux qui organisent, photographient ou
+    contrôlent au moins un événement. Un simple invité est renvoyé vers
+    ses invitations."""
+    if not request.user.is_superuser and not events_for(request.user).exists():
+        return redirect("events:my_invitations")
     events = events_for(request.user).select_related("plan").annotate(
         n_confirmed=Count("guests", filter=Q(guests__status=Guest.Status.CONFIRMED))
     )
@@ -251,8 +256,12 @@ def guest_edit(request, slug, pk=None):
             guest.delete()
             messages.success(request, "Invité retiré.")
             return redirect("events:guests", slug)
-        if form.is_valid():
-            form.save()
+        # Validation (limite d'invités) et enregistrement sous le verrou de
+        # l'événement, comme pour les inscriptions des invités.
+        with transaction.atomic():
+            lock_event(event)
+            saved = form.is_valid() and form.save()
+        if saved:
             messages.success(request, "Invité enregistré.")
             return redirect("events:guests", slug)
     return render(request, "events/guest_edit.html", {"event": event, "form": form, "guest": guest})

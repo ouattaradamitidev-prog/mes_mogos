@@ -33,7 +33,11 @@
     <a href="#tarifs" data-draw-line>Tarifs<span class="dl"></span></a>
     <a href="#faq" data-draw-line>Questions<span class="dl"></span></a>
     {% if user.is_authenticated %}
+      {% if is_organizer %}
       <a href="{% url 'events:dashboard' %}" data-draw-line>Mes événements<span class="dl"></span></a>
+      {% else %}
+      <a href="{% url 'events:my_invitations' %}" data-draw-line>Mes invitations<span class="dl"></span></a>
+      {% endif %}
     {% else %}
       <a href="{% url 'accounts:login' %}" data-draw-line>Connexion<span class="dl"></span></a>
     {% endif %}

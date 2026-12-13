@@ -11,6 +11,10 @@ from .models import DEFAULT_CEREMONIES, Ceremony, Event, Guest, GuestCeremony, P
 
 @transaction.atomic
 def create_event(owner, data, plan=None):
+    """Crée l'événement et ses cérémonies par défaut. `date`, `time` et
+    `venue`, s'ils sont fournis, remplissent la première cérémonie."""
+    data = dict(data)
+    first = {k: data.pop(k) for k in ("date", "time", "venue") if k in data}
     event = Event(owner=owner, plan=plan or Plan.free(), **data)
     event.slug = Event.unique_slug(event.title)
     event.gallery_enabled = not event.is_funeral
@@ -19,8 +23,22 @@ def create_event(owner, data, plan=None):
     if event.plan.max_ceremonies:
         names = names[: event.plan.max_ceremonies]
     for i, name in enumerate(names):
-        Ceremony.objects.create(event=event, name=name, order=i)
+        Ceremony.objects.create(event=event, name=name, order=i, **(first if i == 0 else {}))
     return event
+
+
+GUEST_LIMIT_ERROR = "Le nombre maximum d'invités pour cet événement est atteint."
+
+
+def lock_event(event):
+    """Verrouille la ligne de l'événement jusqu'à la fin de la transaction.
+
+    Toute écriture qui change le nombre de personnes confirmées passe par
+    ce verrou : les inscriptions d'un même événement sont ainsi traitées
+    l'une après l'autre, et la limite de la formule ne peut pas être
+    dépassée par deux inscriptions simultanées. À appeler dans
+    transaction.atomic()."""
+    Event.objects.select_for_update().filter(pk=event.pk).exists()
 
 
 def absolute(request, path):
@@ -34,6 +52,7 @@ def register_guest(event, user, data):
     En mode « sur liste », l'invité doit avoir été ajouté par l'organisateur :
     on rattache son inscription à la ligne existante. Renvoie (guest, erreur).
     """
+    lock_event(event)
     guest = Guest.objects.select_for_update().filter(event=event, phone=user.phone).first()
     if guest is None and event.invite_mode == Event.InviteMode.LIST:
         return None, "Ce numéro n'est pas sur la liste des invités. Contactez l'organisateur."
@@ -41,10 +60,8 @@ def register_guest(event, user, data):
     attending = data.get("attending", "oui") == "oui"
     companions = data.get("companions", 0) if attending else 0
 
-    if attending and event.plan.max_guests is not None:
-        already = guest.seats if guest and guest.status == Guest.Status.CONFIRMED else 0
-        if event.confirmed_headcount() - already + 1 + companions > event.plan.max_guests:
-            return None, "Le nombre maximum d'invités pour cet événement est atteint."
+    if attending and event.exceeds_guest_limit(guest, 1 + companions):
+        return None, GUEST_LIMIT_ERROR
 
     if guest is None:
         guest = Guest(event=event, phone=user.phone)

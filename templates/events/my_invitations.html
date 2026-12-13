@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Mes invitations · {{ PLATFORM_NAME }}{% endblock %}
+{% block content %}
+<h1>Mes invitations</h1>
+{% if invitations %}
+<div class="grid">
+  {% for g in invitations %}
+  <a class="card event-card" href="{% if g.status == 'confirme' %}{% url 'events:my_card' g.event.slug %}{% else %}{% url 'events:public' g.event.slug %}{% endif %}">
+    <span class="badge">{{ g.event.get_event_type_display }}</span>
+    <h3>{{ g.event.title }}</h3>
+    <p class="small"><span class="chip">{{ g.get_status_display }}</span></p>
+    <p class="small muted">{% if g.status == 'confirme' %}Voir mon carton{% else %}Voir l'invitation{% endif %}</p>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<p class="muted">Vous n'êtes inscrit(e) à aucun événement pour le moment. Ouvrez le lien d'invitation reçu pour vous inscrire.</p>
+{% endif %}
+{% endblock %}

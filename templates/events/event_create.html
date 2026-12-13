@@ -3,6 +3,7 @@
 <div class="narrow">
   <h1>Nouvel événement</h1>
   <form method="post" class="form">{% csrf_token %}
+    <p class="required-note">Les champs marqués <span class="req">*</span> sont obligatoires.</p>
     {{ form.as_div }}
     <p class="small muted">Les cérémonies habituelles seront proposées selon le type choisi ; vous pourrez les modifier.</p>
     <button class="btn btn-primary btn-block">Créer</button>

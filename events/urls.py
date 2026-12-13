@@ -37,6 +37,8 @@ organizer = [
 ]
 
 public = [
+    # Sous /compte/ (adresse réservée) pour ne pas entrer en conflit avec un slug.
+    path("compte/invitations/", pub.my_invitations, name="my_invitations"),
     path("<slug:slug>/", pub.public_page, name="public"),
     path("<slug:slug>/couverture/", pub.cover, name="cover"),
     path("<slug:slug>/inscription/", pub.register, name="register"),

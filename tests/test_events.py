@@ -1,4 +1,5 @@
 import json
+from datetime import date, timedelta
 
 from django.test import TestCase
 from django.urls import reverse
@@ -7,6 +8,9 @@ from accounts.sms import MemoryBackend
 from events.models import EventMember, Guest, GuestCeremony
 
 from .helpers import last_code, make_event, make_user, sms_memory
+
+
+FUTURE = date.today() + timedelta(days=30)
 
 
 class IsolationTests(TestCase):
@@ -34,6 +38,29 @@ class IsolationTests(TestCase):
         self.assertContains(resp, "Anniversaire de Bob")
         self.assertNotContains(resp, "Awa et Yao")
 
+    def test_guest_cannot_open_organizer_dashboard(self):
+        """Un invité qui clique sur le menu ne voit pas le tableau de bord."""
+        koffi = make_user("0500000020", "Koffi")
+        Guest.objects.create(event=self.event, user=koffi, name="Koffi", phone=koffi.phone, status="confirme")
+        self.client.force_login(koffi)
+        resp = self.client.get(reverse("events:dashboard"))
+        self.assertRedirects(resp, reverse("events:my_invitations"))
+        resp = self.client.get(reverse("events:my_invitations"))
+        self.assertContains(resp, "Mes invitations")
+        self.assertContains(resp, "Awa et Yao")
+        self.assertContains(resp, reverse("events:my_card", args=[self.event.slug]))
+        self.assertNotContains(resp, reverse("events:dashboard"))
+        self.assertNotContains(resp, "Invité secret")
+        page = self.client.get(self.event.get_absolute_url())
+        self.assertNotContains(page, reverse("events:dashboard"))
+        self.assertContains(page, reverse("events:my_invitations"))
+
+    def test_organizer_menu_points_to_dashboard(self):
+        self.client.force_login(self.alice)
+        resp = self.client.get(reverse("events:dashboard"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, f'href="{reverse("events:dashboard")}"')
+
     def test_photographer_cannot_see_guest_list(self):
         EventMember.objects.create(event=self.event, user=self.bob, role="photographe")
         self.client.force_login(self.bob)
@@ -57,13 +84,32 @@ class EventCreationTests(TestCase):
         self.client.post(
             reverse("events:create"),
             {"event_type": "funerailles", "title": "Obsèques de Papa", "invite_mode": "ouvert",
-             "primary_color": "#333333", "secondary_color": "#eeeeee"},
+             "primary_color": "#333333", "secondary_color": "#eeeeee",
+             "date": FUTURE.isoformat(), "time": "09:00", "venue": "Domicile familial, Yopougon"},
         )
         event = user.owned_events.get()
         # Formule gratuite : 1 cérémonie, galerie désactivée par défaut pour des funérailles.
         self.assertEqual(list(event.ceremonies.values_list("name", flat=True)), ["Veillée"])
         self.assertFalse(event.gallery_enabled)
         self.assertEqual(event.slug, "obseques-de-papa")
+        # Date, heure et lieu remplissent la première cérémonie.
+        veillee = event.ceremonies.get()
+        self.assertEqual((veillee.date, veillee.time.strftime("%H:%M"), veillee.venue), (FUTURE, "09:00", "Domicile familial, Yopougon"))
+
+    def test_date_time_and_venue_are_required(self):
+        user = make_user("0700000001")
+        self.client.force_login(user)
+        base = {"event_type": "mariage", "title": "Mariage de Awa", "invite_mode": "ouvert",
+                "primary_color": "#333333", "secondary_color": "#eeeeee",
+                "date": FUTURE.isoformat(), "time": "10:00", "venue": "Mairie de Cocody"}
+        for field in ["date", "time", "venue", "title", "event_type"]:
+            data = {**base, field: ""}
+            resp = self.client.post(reverse("events:create"), data)
+            self.assertEqual(resp.status_code, 200, field)
+            self.assertTrue(resp.context["form"].errors.get(field), field)
+        resp = self.client.post(reverse("events:create"), {**base, "date": "2020-01-01"})
+        self.assertContains(resp, "La date ne peut pas être passée.")
+        self.assertFalse(user.owned_events.exists())
 
 
 @sms_memory
@@ -76,7 +122,7 @@ class RegistrationTests(TestCase):
         self.dot = self.event.ceremonies.get(name="Dot")
 
     def _register(self, phone="0500000010", **extra):
-        data = {"name": "Koffi", "phone": phone, "attending": "oui", "companions": 1, "ceremonies": [self.reception.pk]}
+        data = {"name": "Koffi Yao", "phone": phone, "attending": "oui", "companions": 1, "ceremonies": [self.reception.pk]}
         data.update(extra)
         self.client.post(reverse("events:register", args=[self.event.slug]), data)
         code = last_code("+225" + phone)
@@ -86,7 +132,7 @@ class RegistrationTests(TestCase):
         resp = self._register()
         self.assertEqual(resp.redirect_chain[-1][0], reverse("events:my_card", args=[self.event.slug]))
         guest = Guest.objects.get(event=self.event)
-        self.assertEqual((guest.name, guest.status, guest.seats), ("Koffi", "confirme", 2))
+        self.assertEqual((guest.name, guest.status, guest.seats), ("Koffi Yao", "confirme", 2))
         self.assertEqual(list(guest.ceremonies.all()), [self.reception])
         png = self.client.get(reverse("events:my_card_file", args=[self.event.slug, "png"]))
         self.assertEqual(png["Content-Type"], "image/png")
@@ -101,7 +147,7 @@ class RegistrationTests(TestCase):
         self.event.save()
         self.client.post(
             reverse("events:register", args=[self.event.slug]),
-            {"name": "Inconnu", "phone": "0500000011", "attending": "oui", "companions": 0, "ceremonies": [self.reception.pk]},
+            {"name": "Inconnu Koné", "phone": "0500000011", "attending": "oui", "companions": 0, "ceremonies": [self.reception.pk]},
         )
         self.assertEqual(MemoryBackend.outbox, [])
         self.assertFalse(Guest.objects.exists())
@@ -123,6 +169,51 @@ class RegistrationTests(TestCase):
         self.client.logout()
         self._register(phone="0500000014", companions=0)
         self.assertEqual(Guest.objects.filter(status="confirme").count(), 1)
+
+    def test_guest_limit_counts_existing_seats_once(self):
+        self.event.plan.max_guests = 2
+        self.event.plan.save()
+        self._register(phone="0500000015", companions=0)
+        # Le même invité modifie sa réponse : +1 accompagnant tient dans la limite.
+        self.client.post(
+            reverse("events:register", args=[self.event.slug]),
+            {"name": "Koffi Yao", "attending": "oui", "companions": 1, "ceremonies": [self.reception.pk]},
+        )
+        self.assertEqual(Guest.objects.get(phone="+2250500000015").companions, 1)
+
+    def test_guest_limit_applies_to_organizer_edits(self):
+        self.event.plan.max_guests = 2
+        self.event.plan.save()
+        self._register(phone="0500000016", companions=1)  # complet
+        self.client.force_login(self.owner)
+        url = reverse("events:guest_add", args=[self.event.slug])
+        data = {"name": "Tonton", "phone": "0500000017", "companions": 0, "status": "confirme", "ceremonies": [self.reception.pk]}
+        resp = self.client.post(url, data)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "limite d")
+        self.assertFalse(Guest.objects.filter(phone="+2250500000017").exists())
+        # En attente, l'ajout reste possible.
+        data["status"] = "attente"
+        self.client.post(url, data)
+        self.assertTrue(Guest.objects.filter(phone="+2250500000017", status="attente").exists())
+
+    def test_registration_required_fields(self):
+        url = reverse("events:register", args=[self.event.slug])
+        ok = {"name": "Koffi Yao", "phone": "0500000018", "attending": "oui", "companions": 0,
+              "ceremonies": [self.reception.pk, self.dot.pk]}
+        cases = {
+            "name": {**ok, "name": "Koffi"},  # un seul mot
+            "companions": {**ok, "companions": ""},  # pas choisi
+            "ceremonies": {**ok, "ceremonies": []},  # aucune cérémonie
+        }
+        for field, data in cases.items():
+            resp = self.client.post(url, data)
+            self.assertEqual(resp.status_code, 200, field)
+            self.assertTrue(resp.context["form"].errors.get(field), field)
+        self.assertEqual(MemoryBackend.outbox, [])
+        # Qui ne vient pas n'a ni accompagnants ni cérémonies à indiquer.
+        resp = self.client.post(url, {"name": "Koffi Yao", "phone": "0500000018", "attending": "non", "companions": ""})
+        self.assertRedirects(resp, reverse("accounts:verify"))
 
     def test_draft_event_is_hidden(self):
         self.event.status = "brouillon"

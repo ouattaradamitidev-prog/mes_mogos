@@ -7,6 +7,7 @@
   <a class="small" href="{{ event.get_absolute_url }}">← {{ event.title }}</a>
   <h1>{% if guest %}Modifier ma réponse{% else %}{{ event.vocabulary.rsvp }}{% endif %}</h1>
   <form method="post" class="form">{% csrf_token %}
+    <p class="required-note">Les champs marqués <span class="req">*</span> sont obligatoires.</p>
     {{ form.as_div }}
     <button class="btn btn-event btn-block">{% if user.is_authenticated %}Enregistrer{% else %}Continuer{% endif %}</button>
     {% if not user.is_authenticated %}<p class="small muted center">Vous recevrez un code par SMS pour confirmer votre numéro.</p>{% endif %}

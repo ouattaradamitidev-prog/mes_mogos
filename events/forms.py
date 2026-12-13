@@ -4,7 +4,16 @@ from django.utils.text import slugify
 
 from accounts.phone import normalize_phone
 
-from .models import RESERVED_SLUGS, CardTemplate, Ceremony, Event, EventMember, Guest
+from .models import RESERVED_SLUGS, CardTemplate, Ceremony, Event, EventMember, EventType, Guest
+
+
+class MarkedRequiredBoundField(forms.BoundField):
+    """Affiche l'astérisque « obligatoire » sur un champ dont l'obligation
+    dépend d'un autre champ (vérifiée dans clean())."""
+
+    def css_classes(self, extra_classes=None):
+        classes = super().css_classes(extra_classes)
+        return f"{classes} {self.form.required_css_class}".strip()
 
 
 class ColorInput(forms.TextInput):
@@ -12,6 +21,24 @@ class ColorInput(forms.TextInput):
 
 
 class EventCreateForm(forms.ModelForm):
+    """Création d'un événement. La date, l'heure et le lieu sont obligatoires :
+    ils remplissent la première cérémonie (compte à rebours, rappels SMS,
+    lien Google Maps). Les autres cérémonies se complètent ensuite."""
+
+    required_css_class = "required"
+
+    date = forms.DateField(
+        label="Date de l'événement",
+        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+        help_text="Date de la première cérémonie. Vous préciserez les autres ensuite.",
+    )
+    time = forms.TimeField(label="Heure", widget=forms.TimeInput(attrs={"type": "time"}, format="%H:%M"))
+    venue = forms.CharField(
+        label="Lieu",
+        max_length=200,
+        help_text="Par exemple : Espace Latrille Events, Cocody",
+    )
+
     class Meta:
         model = Event
         fields = ["event_type", "title", "message", "primary_color", "secondary_color", "invite_mode"]
@@ -24,6 +51,35 @@ class EventCreateForm(forms.ModelForm):
         }
         labels = {"title": "Nom de l'événement"}
         help_texts = {"title": "Par exemple : Mariage d'Awa et Yao"}
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("label_suffix", "")  # l'astérisque suit le libellé
+        super().__init__(*args, **kwargs)
+        # Pas de fausse option « Choisir une option » cochée d'avance :
+        # l'organisateur doit choisir le type lui-même.
+        self.fields["event_type"].choices = EventType.choices
+        # Ordre d'affichage : le quoi, le quand, le où, puis le reste.
+        self.order_fields(["event_type", "title", "date", "time", "venue"])
+
+    def clean_title(self):
+        title = self.cleaned_data["title"].strip()
+        if len(title) < 3:
+            raise ValidationError("Donnez un nom à votre événement (3 caractères au moins).")
+        return title
+
+    def clean_venue(self):
+        venue = self.cleaned_data["venue"].strip()
+        if len(venue) < 2:
+            raise ValidationError("Indiquez le lieu de l'événement.")
+        return venue
+
+    def clean_date(self):
+        from django.utils import timezone
+
+        value = self.cleaned_data["date"]
+        if value < timezone.localdate():
+            raise ValidationError("La date ne peut pas être passée.")
+        return value
 
 
 class EventSettingsForm(forms.ModelForm):
@@ -105,19 +161,43 @@ class GuestRegistrationForm(forms.Form):
 
     ATTEND_CHOICES = [("oui", "Je serai là"), ("non", "Je ne pourrai pas venir")]
 
-    name = forms.CharField(label="Votre nom", max_length=150)
+    required_css_class = "required"
+
+    name = forms.CharField(
+        label="Votre nom complet", max_length=150, help_text="Prénom et nom, pour que l'organisateur vous reconnaisse."
+    )
     phone = PhoneField(label="Votre numéro de téléphone")
     attending = forms.ChoiceField(label="", choices=ATTEND_CHOICES, widget=forms.RadioSelect, initial="oui")
-    companions = forms.TypedChoiceField(label="Accompagnants", coerce=int, initial=0)
+    # Obligatoire si l'invité vient (contrôlé dans clean) : pas de valeur
+    # par défaut, l'invité choisit lui-même.
+    companions = forms.TypedChoiceField(
+        label="Nombre d'accompagnants", coerce=int, empty_value=None, required=False,
+        bound_field_class=MarkedRequiredBoundField,
+        help_text="Personnes qui viennent avec vous, vous non compris.",
+    )
+    # Au moins une si l'invité vient (contrôlé dans clean).
     ceremonies = forms.ModelMultipleChoiceField(
-        label="Cérémonies", queryset=Ceremony.objects.none(), widget=forms.CheckboxSelectMultiple, required=False
+        label="Cérémonies auxquelles vous assisterez",
+        queryset=Ceremony.objects.none(),
+        widget=forms.CheckboxSelectMultiple,
+        required=False,
+        bound_field_class=MarkedRequiredBoundField,
     )
     menu = forms.ChoiceField(label="Menu", required=False)
 
     def __init__(self, *args, event, guest=None, user=None, **kwargs):
+        kwargs.setdefault("label_suffix", "")  # l'astérisque suit le libellé
         super().__init__(*args, **kwargs)
         self.event, self.guest = event, guest
-        self.fields["companions"].choices = [(i, str(i)) for i in range(event.max_companions + 1)]
+        if event.max_companions:
+            self.fields["companions"].choices = [("", "— Choisissez —")] + [
+                (i, str(i)) for i in range(event.max_companions + 1)
+            ]
+        else:
+            # Aucun accompagnant permis : rien à demander.
+            self.fields["companions"].choices = [(0, "0")]
+            self.fields["companions"].widget = forms.HiddenInput()
+            self.fields["companions"].initial = 0
         if user and user.is_authenticated:
             # Numéro déjà vérifié : on ne le redemande pas.
             del self.fields["phone"]
@@ -135,8 +215,19 @@ class GuestRegistrationForm(forms.Form):
         else:
             del self.fields["menu"]
 
+    def clean_name(self):
+        name = " ".join(self.cleaned_data["name"].split())
+        words = [w for w in name.replace("-", " ").split() if sum(ch.isalpha() for ch in w) >= 2]
+        if len(words) < 2:
+            raise ValidationError("Indiquez votre prénom et votre nom.")
+        return name
+
     def clean(self):
         data = super().clean()
+        if data.get("attending") == "oui" and data.get("companions") is None and "companions" not in self.errors:
+            self.add_error("companions", "Indiquez combien de personnes vous accompagnent (0 si vous venez seul(e)).")
+        if data.get("attending") != "oui":
+            data["companions"] = 0
         if data.get("attending") == "oui" and "ceremonies" in self.fields and not data.get("ceremonies"):
             qs = self.fields["ceremonies"].queryset
             if qs.count() == 1:
@@ -173,6 +264,17 @@ class OrganizerGuestForm(forms.ModelForm):
         if qs.exists():
             raise ValidationError("Ce numéro est déjà dans la liste des invités.")
         return phone
+
+    def clean(self):
+        data = super().clean()
+        if data.get("status") == Guest.Status.CONFIRMED:
+            seats = 1 + (data.get("companions") or 0)
+            if self.event.exceeds_guest_limit(self.instance, seats):
+                raise ValidationError(
+                    "La limite d'invités de la formule serait dépassée. "
+                    "Passez à une formule supérieure ou laissez cet invité en attente."
+                )
+        return data
 
     def save(self, commit=True):
         guest = super().save(commit=False)

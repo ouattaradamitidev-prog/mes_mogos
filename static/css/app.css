@@ -179,6 +179,9 @@ input[type=range] { width: 100%; accent-color: var(--tomato); }
 .form fieldset { border: 0; padding: 0; margin: 0 0 1.15rem; }
 .form legend { font-size: .95rem; padding: 0; margin-bottom: .35rem; }
 .form ul li label { font-family: "Playfair"; font-variation-settings: "wght" 400, "wdth" 100, "opsz" 20; text-transform: none; font-size: 1.05rem; display: flex; gap: .55rem; align-items: center; padding: .3rem 0; }
+.form .required > label::after, .form .required > fieldset > legend::after { content: " *"; color: var(--err); }
+.form .required-note { color: var(--muted); font-size: .85rem; margin-bottom: 1rem; }
+.form .required-note .req { color: var(--err); }
 .form .helptext { display: block; color: var(--muted); font-size: .85rem; margin-top: .25rem; }
 .errorlist { color: var(--err); font-size: .9rem; list-style: none; padding: 0; margin: .25rem 0; font-variation-settings: "wght" 600, "wdth" 100, "opsz" 20; }
 .inline-form { display: flex; gap: .6rem; align-items: end; flex-wrap: wrap; }

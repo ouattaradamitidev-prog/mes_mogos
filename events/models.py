@@ -184,6 +184,22 @@ class Event(models.Model):
         )
         return (agg["n"] or 0) + (agg["c"] or 0)
 
+    def exceeds_guest_limit(self, guest, seats):
+        """Vrai si confirmer `guest` avec `seats` places (lui + accompagnants)
+        dépasse la limite de la formule. Les places que cet invité occupe
+        déjà (relues en base) ne sont pas comptées deux fois. À appeler
+        après lock_event() pour éviter que deux inscriptions simultanées
+        passent toutes les deux."""
+        limit = self.plan.max_guests
+        if limit is None:
+            return False
+        already = 0
+        if guest is not None and guest.pk:
+            current = Guest.objects.filter(pk=guest.pk, status=Guest.Status.CONFIRMED).values("companions").first()
+            if current:
+                already = 1 + current["companions"]
+        return self.confirmed_headcount() - already + seats > limit
+
     def guest_limit_reached(self):
         limit = self.plan.max_guests
         return limit is not None and self.confirmed_headcount() >= limit

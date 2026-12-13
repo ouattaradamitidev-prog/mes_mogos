@@ -18,7 +18,11 @@
     <a class="brand" href="{% url 'home' %}">{{ PLATFORM_NAME }}</a>
     <nav>
       {% if user.is_authenticated %}
+        {% if is_organizer %}
         <a class="nav-main" href="{% url 'events:dashboard' %}">Mes événements</a>
+        {% else %}
+        <a class="nav-main" href="{% url 'events:my_invitations' %}">Mes invitations</a>
+        {% endif %}
         <form method="post" action="{% url 'accounts:logout' %}" class="inline">{% csrf_token %}<button class="linklike">Déconnexion</button></form>
       {% else %}
         <a class="nav-main" href="{% url 'accounts:login' %}">Connexion</a>

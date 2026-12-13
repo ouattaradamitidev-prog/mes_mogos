@@ -32,7 +32,9 @@ class LoginTests(TestCase):
         code = last_code("+2250700000001")
         self.assertIsNotNone(code)
         resp = self.client.post(reverse("accounts:verify"), {"code": code})
-        self.assertRedirects(resp, reverse("events:dashboard"))
+        # Un nouveau compte n'organise rien : il arrive sur ses invitations.
+        self.assertRedirects(resp, reverse("events:dashboard"), target_status_code=302)
+        self.assertRedirects(self.client.get(reverse("events:dashboard")), reverse("events:my_invitations"))
         self.assertTrue(User.objects.filter(phone="+2250700000001").exists())
 
     def test_wrong_code_refused_and_attempts_limited(self):

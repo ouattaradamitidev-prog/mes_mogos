@@ -108,6 +108,18 @@ def register_finish(request, slug):
 
 
 @login_required
+def my_invitations(request):
+    """Espace invité : les événements auxquels l'utilisateur est inscrit."""
+    invitations = (
+        Guest.objects.filter(user=request.user)
+        .exclude(event__status=Event.Status.ARCHIVED)
+        .select_related("event")
+        .order_by("-event__created_at")
+    )
+    return render(request, "events/my_invitations.html", {"invitations": invitations})
+
+
+@login_required
 def my_card(request, slug):
     event = _visible_event(request, slug)
     guest = guest_for(request.user, event)
