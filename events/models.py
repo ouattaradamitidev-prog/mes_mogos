@@ -15,7 +15,11 @@ from django.utils.text import slugify
 QR_SALT = "mesmogos.guest-qr"
 
 # Adresses qui ne peuvent pas servir d'adresse d'événement.
-RESERVED_SLUGS = {"admin", "compte", "conditions", "equipe-root", "tableau", "static", "m", "api", "media"}
+# Premiers segments des adresses fixes du site (config/urls.py) : un événement
+# qui en prendrait un serait masqué par la page du site. Vérifié par un test.
+RESERVED_SLUGS = {
+    "admin", "api", "compte", "conditions", "equipe-root", "hors-ligne", "m", "media", "static", "tableau",
+}
 
 
 class EventType(models.TextChoices):
@@ -233,15 +237,52 @@ class Event(models.Model):
         return limit is not None and self.confirmed_headcount() >= limit
 
     @staticmethod
+    def slug_taken(slug, exclude_event=None):
+        """Adresse prise par un autre événement, actuelle ou ancienne (une
+        ancienne adresse redirige vers son événement, voir EventSlugAlias)."""
+        events = Event.objects.filter(slug=slug)
+        aliases = EventSlugAlias.objects.filter(slug=slug)
+        if exclude_event is not None:
+            events = events.exclude(pk=exclude_event.pk)
+            aliases = aliases.exclude(event=exclude_event)
+        return events.exists() or aliases.exists()
+
+    def change_slug(self, new_slug):
+        """Change l'adresse et garde l'ancienne comme redirection : les liens
+        déjà envoyés par SMS restent valables. À appeler avant save()."""
+        old = Event.objects.filter(pk=self.pk).values_list("slug", flat=True).first()
+        self.slug = new_slug
+        if old and old != new_slug:
+            EventSlugAlias.objects.filter(event=self, slug=new_slug).delete()  # retour à une ancienne adresse
+            EventSlugAlias.objects.get_or_create(slug=old, defaults={"event": self})
+
+    @staticmethod
     def unique_slug(base):
         root = slugify(base)[:70] or "evenement"
         if root in RESERVED_SLUGS:
             root = f"{root}-evenement"
         slug, n = root, 2
-        while Event.objects.filter(slug=slug).exists():
+        while Event.slug_taken(slug):
             slug = f"{root}-{n}"
             n += 1
         return slug
+
+
+class EventSlugAlias(models.Model):
+    """Ancienne adresse d'un événement, redirigée vers l'actuelle
+    (events.middleware.OldEventAddressMiddleware). Une ancienne adresse
+    reste à son événement : un autre ne peut pas la reprendre."""
+
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="slug_aliases")
+    slug = models.SlugField(max_length=80, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "ancienne adresse"
+        verbose_name_plural = "anciennes adresses"
+
+    def __str__(self):
+        return f"{self.slug} -> {self.event.slug}"
 
 
 class EventMember(models.Model):

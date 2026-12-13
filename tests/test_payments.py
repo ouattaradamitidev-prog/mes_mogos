@@ -1,6 +1,8 @@
 """Un seul paiement en cours par événement, et pas d'argent perdu si
 l'organisateur paie deux fois quand même."""
 
+import json
+
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -113,6 +115,33 @@ class SupersededPaymentTests(TestCase):
         payment.refresh_from_db()
         self.assertEqual(payment.refund_amount, 0)
 
+    def test_admin_payment_goes_through_mark_paid(self):
+        """Dans l'administration, un paiement ne se valide que par l'action,
+        qui active la formule ; statut et montants ne se modifient pas."""
+        from django.contrib.admin.sites import site
+
+        from accounts.models import User
+
+        self.pay("premium")
+        payment = Payment.objects.get(status=Payment.Status.PENDING)
+        admin = site._registry[Payment]
+        staff = User.objects.create_user("0700000099", "Admin", is_staff=True, is_superuser=True)
+        self.client.force_login(staff)
+        url = reverse("admin:events_payment_change", args=[payment.pk])
+        form = self.client.get(url).context["adminform"].form
+        for name in ("status", "amount", "plan", "event"):
+            self.assertNotIn(name, form.fields)
+        self.assertFalse(admin.has_add_permission(None))
+        self.client.post(
+            reverse("admin:events_payment_changelist"),
+            {"action": "confirm_paid", "_selected_action": [payment.pk]},
+        )
+        payment.refresh_from_db()
+        self.event.refresh_from_db()
+        self.assertEqual(payment.status, Payment.Status.PAID)
+        self.assertIsNotNone(payment.paid_at)
+        self.assertEqual(self.event.plan.code, "premium")
+
     def test_admin_marks_refund_done(self):
         from django.contrib.admin.sites import site
 
@@ -128,3 +157,57 @@ class SupersededPaymentTests(TestCase):
         old.refresh_from_db()
         self.assertFalse(old.refund_pending)
         self.assertNotContains(self.client.get(reverse("events:plans", args=[self.event.slug])), "remboursés")
+
+
+class WebhookTests(TestCase):
+    """payment_webhook avec un backend de test : le backend reçoit la requête
+    entière, et un montant différent du montant attendu n'active rien."""
+
+    def setUp(self):
+        from events.payments import BACKENDS, WebhookResult
+
+        self.owner = make_user("0700000001", "Awa Koné")
+        self.event = make_event(self.owner, plan="decouverte")
+        self.payment = Payment.objects.create(
+            event=self.event, plan=Plan.objects.get(code="premium"), payer=self.owner, amount=35000
+        )
+        seen = self.seen = []
+
+        class StubBackend:
+            def verify(self, request):
+                seen.append((request.headers.get("X-Signature"), request.body))
+                data = json.loads(request.body)
+                return WebhookResult(data["ref"], data["status"], "PROV-1", data.get("amount"))
+
+        BACKENDS["stub"] = StubBackend
+        self.addCleanup(BACKENDS.pop, "stub")
+
+    def post(self, **data):
+        with self.settings(PAYMENT_BACKEND="stub"):
+            return self.client.post(
+                reverse("events:payment_webhook"), json.dumps(data),
+                content_type="application/json", headers={"X-Signature": "sig"},
+            )
+
+    def test_backend_gets_the_whole_request(self):
+        self.post(ref=self.payment.reference, status="paye", amount=35000)
+        self.assertEqual(self.seen[0][0], "sig")
+        self.payment.refresh_from_db()
+        self.event.refresh_from_db()
+        self.assertEqual(self.payment.status, Payment.Status.PAID)
+        self.assertEqual(self.payment.provider_reference, "PROV-1")
+        self.assertEqual(self.event.plan.code, "premium")
+
+    def test_wrong_amount_activates_nothing(self):
+        with self.assertLogs("mesmogos", "ERROR"):
+            resp = self.post(ref=self.payment.reference, status="paye", amount=100)
+        self.assertEqual(resp.status_code, 200)
+        self.payment.refresh_from_db()
+        self.event.refresh_from_db()
+        self.assertEqual(self.payment.status, Payment.Status.PENDING)
+        self.assertEqual(self.event.plan.code, "decouverte")
+
+    def test_failed_payment(self):
+        self.post(ref=self.payment.reference, status="echec")
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.status, Payment.Status.FAILED)

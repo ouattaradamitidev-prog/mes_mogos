@@ -337,3 +337,28 @@ class DatabaseRulesTests(TestCase):
         self.assertEqual(db["CONN_MAX_AGE"], 60)
         self.assertTrue(db["CONN_HEALTH_CHECKS"])
         self.assertEqual(db["OPTIONS"]["options"], "-c statement_timeout=30000")
+
+
+class ReservedSlugTests(TestCase):
+    def test_every_fixed_site_address_is_reserved(self):
+        """Un événement ne doit jamais recevoir l'adresse d'une page du site
+        (ex. « Hors ligne » -> /hors-ligne/, la page hors connexion)."""
+        from django.urls import get_resolver, resolve
+        from django.utils.text import slugify
+
+        from events.models import RESERVED_SLUGS, Event
+
+        firsts = set()
+        for pattern in get_resolver().url_patterns:
+            route = str(pattern.pattern)
+            sub = getattr(pattern, "url_patterns", None)
+            routes = [route + str(p.pattern) for p in sub] if sub is not None and route == "" else [route]
+            for r in routes:
+                first = r.split("/")[0]
+                if first and "<" not in first:
+                    firsts.add(first)
+        for first in firsts:
+            slug = slugify(first)
+            if slug and resolve(f"/{slug}/").view_name != "events:public":
+                self.assertIn(slug, RESERVED_SLUGS, f"/{slug}/ est une page du site : adresse à réserver")
+        self.assertEqual(Event.unique_slug("Hors ligne"), "hors-ligne-evenement")

@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import CardTemplate, Ceremony, Event, EventMember, Guest, MemberInvite, Payment, Plan
+from .models import CardTemplate, Ceremony, Event, EventMember, EventSlugAlias, Guest, MemberInvite, Payment, Plan
 
 
 class CeremonyInline(admin.TabularInline):
@@ -14,13 +14,21 @@ class MemberInline(admin.TabularInline):
     raw_id_fields = ["user"]
 
 
+class SlugAliasInline(admin.TabularInline):
+    model = EventSlugAlias
+    extra = 0
+    fields = ["slug", "created_at"]
+    readonly_fields = ["created_at"]
+    verbose_name_plural = "anciennes adresses (redirigées vers l'actuelle)"
+
+
 @admin.register(Event)
 class EventAdmin(admin.ModelAdmin):
     list_display = ["title", "event_type", "slug", "owner", "plan", "status", "created_at"]
     list_filter = ["event_type", "status", "plan"]
     search_fields = ["title", "slug", "owner__phone", "owner__name"]
     raw_id_fields = ["owner"]
-    inlines = [CeremonyInline, MemberInline]
+    inlines = [CeremonyInline, MemberInline, SlugAliasInline]
 
 
 @admin.register(Guest)
@@ -65,8 +73,25 @@ class PaymentAdmin(admin.ModelAdmin):
     ]
     list_filter = [RefundFilter, "status", "method"]
     search_fields = ["reference", "provider_reference", "event__title"]
-    readonly_fields = ["reference", "provider_reference", "paid_at", "created_at", "refund_amount"]
-    actions = ["mark_refunded"]
+    # Tout ce qui change la formule ou les sommes passe par mark_paid (action
+    # ci-dessous) : modifié à la main, le statut « payé » n'activerait pas la
+    # formule et ne calculerait pas le trop-perçu.
+    readonly_fields = [
+        "reference", "event", "plan", "payer", "amount", "method", "status",
+        "provider_reference", "paid_at", "created_at", "refund_amount",
+    ]
+    actions = ["confirm_paid", "mark_refunded"]
+
+    def has_add_permission(self, request):
+        return False  # un paiement naît du parcours de paiement, pas de l'administration
+
+    @admin.action(description="Valider le paiement (argent reçu chez l'agrégateur)")
+    def confirm_paid(self, request, queryset):
+        n = 0
+        for payment in queryset.exclude(status=Payment.Status.PAID):
+            payment.mark_paid(provider_reference=payment.provider_reference)
+            n += 1
+        self.message_user(request, f"{n} paiement(s) validé(s) : formule activée si elle est supérieure.")
 
     @admin.action(description="Marquer comme remboursé (après remboursement chez l'agrégateur)")
     def mark_refunded(self, request, queryset):

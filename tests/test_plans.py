@@ -3,7 +3,7 @@ payée de l'événement l'inclut."""
 
 import json
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from events.models import EventMember, MemberInvite, Payment, Plan
@@ -118,3 +118,52 @@ class PlanFeaturesTests(TestCase):
         html = self.page(event, "overview").content.decode()
         self.assertNotIn(TAB_GALLERY, html)
         self.assertNotIn(TAB_SCAN, html)
+
+
+@override_settings(SMS_BACKEND="memory")
+class OldAddressTests(TestCase):
+    """Changer l'adresse d'un événement ne casse pas les liens déjà envoyés."""
+
+    def setUp(self):
+        self.owner = make_user("0700000001", "Awa Koné")
+        self.event = make_event(self.owner, plan="prestige", title="Mariage Awa")
+        self.client.force_login(self.owner)
+
+    def rename(self, event, slug):
+        url = reverse("events:settings", args=[event.slug])
+        form = self.client.get(url).context["form"]
+        data = {k: v for k, v in form.initial.items() if v not in (None, "") and k in form.fields and k != "cover"}
+        data.update({"slug": slug, "card_template": ""})
+        return self.client.post(url, data)
+
+    def test_old_address_redirects_to_the_new_one(self):
+        old = self.event.slug
+        self.rename(self.event, "awa-et-yao")
+        self.event.refresh_from_db()
+        self.assertEqual(self.event.slug, "awa-et-yao")
+        self.assertRedirects(self.client.get(f"/{old}/?source=sms"), "/awa-et-yao/?source=sms")
+        self.assertRedirects(
+            self.client.get(f"/{old}/mon-carton/"), "/awa-et-yao/mon-carton/", fetch_redirect_response=False
+        )
+        self.assertRedirects(self.client.get(f"/tableau/{old}/invites/"), "/tableau/awa-et-yao/invites/")
+        self.assertEqual(self.client.get("/inconnue/").status_code, 404)
+
+    def test_old_address_cannot_be_taken_by_another_event(self):
+        old = self.event.slug
+        self.rename(self.event, "awa-et-yao")
+        other = make_event(self.owner, plan="prestige", title="Mariage Awa")  # même titre
+        self.assertNotEqual(other.slug, old)
+        resp = self.rename(other, old)
+        self.assertContains(resp, "Cette adresse est déjà prise.")
+
+    def test_going_back_to_an_old_address(self):
+        from events.models import EventSlugAlias
+
+        old = self.event.slug
+        self.rename(self.event, "awa-et-yao")
+        self.event.refresh_from_db()
+        self.rename(self.event, old)
+        self.event.refresh_from_db()
+        self.assertEqual(self.event.slug, old)
+        self.assertEqual(list(EventSlugAlias.objects.values_list("slug", flat=True)), ["awa-et-yao"])
+        self.assertRedirects(self.client.get("/awa-et-yao/"), f"/{old}/")

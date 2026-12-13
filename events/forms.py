@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
+from django.db import transaction
 from django.utils.text import slugify
 
 from accounts.phone import normalize_phone
@@ -190,9 +191,15 @@ class EventSettingsForm(forms.ModelForm):
         slug = slugify(self.cleaned_data["slug"])
         if not slug or slug in RESERVED_SLUGS:
             raise ValidationError("Cette adresse n'est pas disponible.")
-        if Event.objects.filter(slug=slug).exclude(pk=self.instance.pk).exists():
+        if Event.slug_taken(slug, exclude_event=self.instance):
             raise ValidationError("Cette adresse est déjà prise.")
         return slug
+
+    def save(self, commit=True):
+        with transaction.atomic():  # nouvelle adresse et redirection ensemble
+            if "slug" in self.changed_data:
+                self.instance.change_slug(self.instance.slug)
+            return super().save(commit)
 
 
 class CeremonyForm(forms.ModelForm):

@@ -4,9 +4,12 @@ Le backend "fake" valide le paiement tout de suite : uniquement pour le
 développement. Pour la production, écrire un backend CinetPay, PayDunya ou
 Hub2 qui :
   1. crée la transaction chez l'agrégateur et renvoie l'URL de paiement ;
-  2. reçoit la confirmation sur payment_webhook, la VÉRIFIE auprès de l'API
-     de l'agrégateur (ne jamais croire le contenu du webhook seul), puis
-     appelle payment.mark_paid() ;
+  2. vérifie, dans verify(request), la notification reçue sur
+     payment_webhook : signature (en-têtes et corps bruts de la requête) et
+     confirmation auprès de l'API de l'agrégateur (ne jamais croire le
+     contenu du webhook seul). verify renvoie un WebhookResult avec le
+     montant réellement payé : payment_webhook refuse un montant différent
+     du montant attendu, puis appelle payment.mark_paid() ;
   3. annule chez l'agrégateur, dans cancel(), une transaction remplacée par
      un nouveau paiement (le lien de paiement de l'ancienne ne doit plus
      marcher). Si l'agrégateur ne sait pas annuler, ne rien faire : un
@@ -14,12 +17,12 @@ Hub2 qui :
      est marquée « à rembourser » (admin, filtre « À rembourser »).
 """
 
-import json
 import logging
+from dataclasses import dataclass
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
-from django.http import HttpResponse, HttpResponseBadRequest
+from django.http import HttpRequest, HttpResponse
 from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
@@ -27,6 +30,16 @@ from django.views.decorators.http import require_POST
 from .models import Payment
 
 logger = logging.getLogger("mesmogos")
+
+
+@dataclass(frozen=True)
+class WebhookResult:
+    """Notification vérifiée auprès de l'agrégateur."""
+
+    reference: str  # Payment.reference
+    status: str  # Payment.Status.PAID ou Payment.Status.FAILED
+    provider_reference: str = ""
+    amount: int | None = None  # FCFA réellement payés ; None si l'agrégateur ne le donne pas
 
 
 class FakeBackend:
@@ -38,7 +51,8 @@ class FakeBackend:
         payment.mark_paid(provider_reference=f"FAKE-{payment.reference[:8]}")
         return reverse("events:payment_return", args=[payment.reference])
 
-    def verify(self, payload):
+    def verify(self, request: HttpRequest) -> WebhookResult | None:
+        """Le paiement de test est validé dans start() : rien à recevoir."""
         return None
 
     def cancel(self, payment):
@@ -68,22 +82,27 @@ def cancel_payment(payment):
 
 @csrf_exempt
 @require_POST
-def payment_webhook(request):
-    try:
-        payload = json.loads(request.body or b"{}")
-    except json.JSONDecodeError:
-        return HttpResponseBadRequest()
-    result = get_backend().verify(payload)  # (reference, status, provider_ref) ou None
-    if not result:
+def payment_webhook(request: HttpRequest) -> HttpResponse:
+    # Le backend lit lui-même la requête (corps brut, en-têtes de signature,
+    # JSON ou formulaire selon l'agrégateur) et la vérifie.
+    result = get_backend().verify(request)
+    if result is None:
         return HttpResponse(status=204)
-    reference, status, provider_ref = result
-    payment = Payment.objects.filter(reference=reference).first()
+    payment = Payment.objects.filter(reference=result.reference).first()
     if payment is None:
-        logger.warning("Webhook paiement : référence inconnue %s", reference)
+        logger.warning("Webhook paiement : référence inconnue %s", result.reference)
         return HttpResponse(status=204)
-    if status == Payment.Status.PAID:
-        payment.mark_paid(provider_ref)
-    elif status == Payment.Status.FAILED and payment.status == Payment.Status.PENDING:
+    if result.status == Payment.Status.PAID:
+        if result.amount is not None and result.amount != payment.amount:
+            # Montant modifié en route ou paiement partiel : rien n'est activé,
+            # à régler à la main (action « Valider le paiement » de l'admin).
+            logger.error(
+                "Webhook paiement %s : %s FCFA reçus pour %s attendus, formule non activée",
+                payment.reference, result.amount, payment.amount,
+            )
+            return HttpResponse("ok")
+        payment.mark_paid(result.provider_reference)
+    elif result.status == Payment.Status.FAILED and payment.status == Payment.Status.PENDING:
         payment.status = Payment.Status.FAILED
         payment.save(update_fields=["status"])
     return HttpResponse("ok")
