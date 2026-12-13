@@ -45,9 +45,10 @@ py -m venv .venv
 | Carton personnel | L'organisateur envoie son propre carton (JPG, PNG, WEBP), place le QR code et le nom par glisser-déposer, voit un aperçu ; chaque invité télécharge ce carton avec son QR code et son nom |
 | Tableau de bord | Confirmés / en attente / refusés, personnes attendues par cérémonie, export Excel, ajout manuel et import d'invités |
 | Équipe | Co-organisateur, photographe, contrôleur d'entrée invités par lien à usage unique, droits séparés |
-| Contrôle à l'entrée | Page de scan (caméra du navigateur), vert / orange / rouge, liste gardée hors ligne, synchronisation au retour du réseau |
+| Contrôle à l'entrée | Page de scan (caméra du navigateur), vert / orange / rouge, liste gardée hors ligne, synchronisation au retour du réseau ; service worker (`/tableau/<slug>/scan/sw.js`) qui garde la page, jsQR, le CSS et les polices sur le téléphone : la page s'ouvre sans réseau une fois visitée en ligne |
+| Bibliothèques | HTMX et jsQR hébergés sur le site (`static/vendor/`, sources et empreintes dans `SOURCES.md`) ; plus de CDN dans l'application (la landing charge encore GSAP et Lenis depuis jsDelivr) |
 | Galerie | Dépôt par glisser-déposer avec nouvel essai automatique, albums par cérémonie, versions allégées, filigrane optionnel, masquage puis publication, SMS « les photos sont en ligne », liens signés qui expirent, ZIP pour l'organisateur |
-| Formules | Découverte, Essentiel, Premium, Prestige ; limites appliquées (invités, cérémonies, QR, galerie, vidéo, stockage, adresse personnalisée, mention de la plateforme). La limite d'invités tient même avec des inscriptions simultanées (verrou sur l'événement) et s'applique aussi aux confirmations faites par l'organisateur |
+| Formules | Découverte, Essentiel, Premium, Prestige ; limites appliquées (invités, cérémonies, QR, galerie, vidéo, stockage, adresse personnalisée, mention de la plateforme). La limite d'invités tient même avec des inscriptions simultanées (verrou sur l'événement) et s'applique aussi aux confirmations faites par l'organisateur. L'interface n'affiche que ce que la formule payée inclut (onglets Galerie et Scan, rôles Photographe et Contrôleur, adresse personnalisée, réglage de la galerie, placement du QR code), et le serveur refuse le reste. Une formule n'est activée qu'au paiement confirmé, et un paiement confirmé en retard pour une formule inférieure ne la fait pas redescendre |
 | Tâches | `send_reminders` (rappel la veille), `purge_expired` (fin de conservation, anonymisation, codes et adresses IP de plus de 7 jours, comptes inactifs si `ACCOUNT_INACTIVE_MONTHS` > 0) |
 | Contrôle de configuration | `manage.py check --deploy` signale les réglages de développement oubliés : SMS ou e-mails non envoyés, paiement factice, proxy, clé secrète |
 
@@ -80,12 +81,10 @@ son identité.
    mettre `TRUSTED_PROXY_COUNT=1` pour que les limites voient la vraie adresse IP.
    Ajuster les limites d'envoi (`OTP_MAX_PER_IP_*`, `SMS_CODES_DAILY_MAX`) selon le
    trafic réel et le budget SMS.
-8. Héberger HTMX et jsQR localement (aujourd'hui chargés depuis un CDN) et ajouter
-   un service worker pour que la page de scan s'ouvre sans réseau.
-9. Polices du carton : déposer les fichiers `.ttf` (ex. Playfair Display, Inter)
+8. Polices du carton : déposer les fichiers `.ttf` (ex. Playfair Display, Inter)
    dans `static/fonts/`.
-10. Faire valider les textes légaux et la déclaration ARTCI, et fixer la durée de
-    conservation des comptes inactifs (`ACCOUNT_INACTIVE_MONTHS`, désactivée par défaut).
+9. Faire valider les textes légaux et la déclaration ARTCI, et fixer la durée de
+   conservation des comptes inactifs (`ACCOUNT_INACTIVE_MONTHS`, désactivée par défaut).
 
 ## Arborescence
 
@@ -97,6 +96,6 @@ accounts/   utilisateur par téléphone, codes, changement de numéro,
 events/     événements, cérémonies, invités, cartons, scan, formules, paiement
 gallery/    albums, médias, dépôt, consultation
 templates/  pages HTML
-static/     CSS, scripts du scan et du dépôt
+static/     CSS, scripts du scan et du dépôt, bibliothèques (vendor/)
 tests/      tests automatiques
 ```

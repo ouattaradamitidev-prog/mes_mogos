@@ -6,10 +6,15 @@ enregistrées hors ligne sont envoyées au serveur dès que le réseau revient
 (scan_sync), qui fait foi en cas de conflit.
 """
 
+import hashlib
 import json
 
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponseBadRequest, JsonResponse
+from django.contrib.staticfiles import finders
+from django.contrib.staticfiles.storage import staticfiles_storage
+from django.templatetags.static import static
+from django.urls import reverse
+from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -20,6 +25,14 @@ from .permissions import SCAN, get_event_for_role
 from .services import scan_result
 
 
+def _scan_event(request, slug):
+    """Événement dont la formule inclut les QR codes, sinon 404."""
+    event = get_event_for_role(request.user, slug, SCAN)
+    if not event.plan.qr_codes:
+        raise Http404("Contrôle à l'entrée non inclus dans la formule.")
+    return event
+
+
 @login_required
 def scan_page(request, slug):
     event = get_event_for_role(request.user, slug, SCAN)
@@ -28,11 +41,59 @@ def scan_page(request, slug):
     return render(request, "events/scan.html", {"event": event, "ceremonies": event.ceremonies.all()})
 
 
+# Fichiers gardés sur le téléphone par le service worker pour que la page de
+# scan s'ouvre sans réseau.
+SCAN_ASSETS = [
+    "css/app.css",
+    "js/scan.js",
+    "vendor/jsqr-1.4.0.js",
+    "vendor/htmx-2.0.4.min.js",
+    "landing/fonts/archivo.woff2",
+    "landing/fonts/playfair.woff2",
+    "scan.webmanifest",
+]
+
+
+def _assets_version():
+    """Empreinte du contenu des fichiers : quand l'un change, le service
+    worker change aussi et le téléphone télécharge la nouvelle version."""
+    digest = hashlib.sha256()
+    for path in SCAN_ASSETS:
+        found = finders.find(path)
+        if not found and staticfiles_storage.exists(path):
+            found = staticfiles_storage.path(path)
+        if found:
+            with open(found, "rb") as fh:
+                digest.update(fh.read())
+    return digest.hexdigest()[:12]
+
+
+@login_required
+def scan_service_worker(request, slug):
+    """Service worker de la page de scan. Servi sous /tableau/<slug>/scan/
+    pour que sa portée couvre la page de scan de cet événement."""
+    event = _scan_event(request, slug)
+    response = render(
+        request,
+        "events/scan_sw.js",
+        {
+            # Valeurs déjà encodées en JSON (chaînes et liste JavaScript valides).
+            "cache_name": json.dumps(f"mesmogos-scan-{event.slug}-{_assets_version()}"),
+            "cache_prefix": json.dumps(f"mesmogos-scan-{event.slug}-"),
+            "page_url": json.dumps(reverse("events:scan", args=[event.slug])),
+            "assets": json.dumps([static(path) for path in SCAN_ASSETS]),
+        },
+        content_type="application/javascript; charset=utf-8",
+    )
+    response["Cache-Control"] = "no-cache"
+    return response
+
+
 @login_required
 def scan_data(request, slug):
     """Liste des invités pour le mode hors ligne. Ne contient que ce qu'il
     faut pour accueillir : nom, places, table, cérémonies, arrivées."""
-    event = get_event_for_role(request.user, slug, SCAN)
+    event = _scan_event(request, slug)
     guests = {}
     links = GuestCeremony.objects.filter(guest__event=event, guest__status=Guest.Status.CONFIRMED).select_related("guest")
     for link in links:
@@ -66,7 +127,7 @@ def _check(request, event, payload, ceremony, scanned_at=None):
 @login_required
 @require_POST
 def scan_check(request, slug):
-    event = get_event_for_role(request.user, slug, SCAN)
+    event = _scan_event(request, slug)
     try:
         body = json.loads(request.body)
         ceremony = get_object_or_404(Ceremony, pk=int(body["ceremony"]), event=event)
@@ -79,7 +140,7 @@ def scan_check(request, slug):
 @require_POST
 def scan_sync(request, slug):
     """Reçoit les scans faits hors ligne : [{payload, ceremony, scanned_at}]."""
-    event = get_event_for_role(request.user, slug, SCAN)
+    event = _scan_event(request, slug)
     try:
         items = json.loads(request.body)["scans"][:2000]
     except (ValueError, KeyError, TypeError):

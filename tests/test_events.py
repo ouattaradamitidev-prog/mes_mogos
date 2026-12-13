@@ -297,3 +297,48 @@ class ScanTests(TestCase):
         resp = self.client.get(reverse("events:guests_export", args=[self.event.slug]))
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.content.startswith(b"PK"))
+
+
+class ScanOfflineTests(TestCase):
+    """Page de scan utilisable sans réseau : bibliothèques hébergées sur le
+    site et service worker."""
+
+    def setUp(self):
+        self.owner = make_user("0700000001", "Awa Koné")
+        self.event = make_event(self.owner, plan="premium")
+        self.client.force_login(self.owner)
+
+    def test_no_cdn_left_on_app_pages(self):
+        page = self.client.get(reverse("events:scan", args=[self.event.slug]))
+        self.assertNotContains(page, "unpkg.com")
+        self.assertNotContains(page, "jsdelivr")
+        self.assertContains(page, "/static/vendor/htmx-2.0.4.min.js")
+        self.assertContains(page, 'data-jsqr-url="/static/vendor/jsqr-1.4.0.js"')
+        self.assertContains(page, f'data-sw-url="/tableau/{self.event.slug}/scan/sw.js"')
+
+    def test_service_worker(self):
+        resp = self.client.get(reverse("events:scan_sw", args=[self.event.slug]))
+        self.assertEqual(resp["Content-Type"], "application/javascript; charset=utf-8")
+        self.assertEqual(resp["Cache-Control"], "no-cache")
+        body = resp.content.decode()
+        self.assertIn(f'const PAGE = "/tableau/{self.event.slug}/scan/";', body)
+        for asset in ["/static/js/scan.js", "/static/vendor/jsqr-1.4.0.js", "/static/css/app.css"]:
+            self.assertIn(f'"{asset}"', body)
+        self.assertRegex(body, r'const CACHE = "mesmogos-scan-%s-[0-9a-f]{12}";' % self.event.slug)
+
+    def test_service_worker_follows_scan_permissions(self):
+        stranger = make_user("0700000002", "Yao Kouassi")
+        self.client.force_login(stranger)
+        self.assertEqual(self.client.get(reverse("events:scan_sw", args=[self.event.slug])).status_code, 404)
+
+    def test_vendored_files_match_their_recorded_hash(self):
+        import hashlib
+        import re
+        from pathlib import Path
+
+        from django.conf import settings
+
+        vendor = Path(settings.BASE_DIR) / "static" / "vendor"
+        table = (vendor / "SOURCES.md").read_text(encoding="utf-8")
+        for name, digest in re.findall(r"\| `([^`]+\.js)` \|.*\| `([0-9a-f]{64})` \|", table):
+            self.assertEqual(hashlib.sha256((vendor / name).read_bytes()).hexdigest(), digest, name)

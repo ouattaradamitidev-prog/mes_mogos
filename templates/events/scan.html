@@ -11,7 +11,10 @@
      data-data-url="{% url 'events:scan_data' event.slug %}"
      data-check-url="{% url 'events:scan_check' event.slug %}"
      data-sync-url="{% url 'events:scan_sync' event.slug %}"
-     data-slug="{{ event.slug }}">
+     data-slug="{{ event.slug }}"
+     data-jsqr-url="{% static 'vendor/jsqr-1.4.0.js' %}"
+     data-sw-url="{% url 'events:scan_sw' event.slug %}"
+     data-sw-scope="{% url 'events:scan' event.slug %}">
   <div class="scan-top">
     <a href="{% url 'events:overview' event.slug %}" class="small">←</a>
     <strong>{{ event.title }}</strong>

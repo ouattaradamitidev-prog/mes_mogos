@@ -31,6 +31,7 @@ organizer = [
     path("<slug:slug>/formule/", org.plans, name="plans"),
     path("<slug:slug>/formule/<slug:code>/payer/", org.pay, name="pay"),
     path("<slug:slug>/scan/", scan.scan_page, name="scan"),
+    path("<slug:slug>/scan/sw.js", scan.scan_service_worker, name="scan_sw"),
     path("<slug:slug>/scan/donnees/", scan.scan_data, name="scan_data"),
     path("<slug:slug>/scan/verifier/", scan.scan_check, name="scan_check"),
     path("<slug:slug>/scan/synchroniser/", scan.scan_sync, name="scan_sync"),

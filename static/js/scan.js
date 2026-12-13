@@ -144,7 +144,7 @@
         detector = new window.BarcodeDetector({ formats: ["qr_code"] });
       } else {
         var s = document.createElement("script");
-        s.src = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js";
+        s.src = app.dataset.jsqrUrl; // hébergé sur le site, gardé hors ligne par le service worker
         s.onload = function () { jsQRReady = true; };
         document.head.appendChild(s);
       }
@@ -183,6 +183,12 @@
   window.addEventListener("online", function () { setNet(); sync().then(loadList); });
   window.addEventListener("offline", setNet);
   setInterval(sync, 30000);
+
+  // Service worker : garde la page et ses fichiers sur le téléphone pour
+  // qu'elle s'ouvre même sans réseau le jour J.
+  if ("serviceWorker" in navigator && app.dataset.swUrl) {
+    navigator.serviceWorker.register(app.dataset.swUrl, { scope: app.dataset.swScope }).catch(function () {});
+  }
 
   setNet(); save();
   sync().then(loadList);
