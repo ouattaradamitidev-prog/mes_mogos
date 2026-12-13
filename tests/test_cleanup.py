@@ -124,6 +124,33 @@ class ReminderTests(TestCase):
         call_command("send_reminders", stdout=StringIO())
         self.assertEqual(sum(1 for p, m in MemoryBackend.outbox if m.startswith("Rappel")), 1)
 
+    def test_provider_error_is_retried_and_does_not_stop_the_others(self):
+        from unittest.mock import patch
+
+        from accounts.sms import MemoryBackend as Memory
+
+        MemoryBackend.outbox.clear()
+        owner = make_user("0700000001", "Awa Koné")
+        event = make_event(owner, plan="premium")
+        ceremony = Ceremony.objects.filter(event=event).first()
+        ceremony.date = timezone.localdate() + timedelta(days=1)
+        ceremony.save()
+        for i, phone in enumerate(["+2250500000010", "+2250500000011"]):
+            guest = Guest.objects.create(event=event, name=f"Invité {i}", phone=phone, status="confirme")
+            GuestCeremony.objects.create(guest=guest, ceremony=ceremony)
+        real_send = Memory.send
+
+        def flaky(backend, phone, message):
+            if phone.endswith("10"):
+                raise ConnectionError("fournisseur indisponible")
+            return real_send(backend, phone, message)
+
+        with patch.object(Memory, "send", flaky), self.assertLogs("mesmogos", "ERROR"):
+            call_command("send_reminders", stdout=StringIO(), stderr=StringIO())
+        self.assertEqual([p for p, m in MemoryBackend.outbox], ["+2250500000011"])  # l'autre est parti
+        call_command("send_reminders", stdout=StringIO())  # fournisseur revenu
+        self.assertEqual(sorted(p for p, m in MemoryBackend.outbox), ["+2250500000010", "+2250500000011"])
+
 
 class GuestListCapTests(TestCase):
     def setUp(self):
@@ -257,3 +284,68 @@ class BulkImportTests(TestCase):
             with self.assertRaises(RuntimeError):
                 self.client.post(self.url, {"lines": lines})
         self.assertEqual(self.event.guests.count(), 0)  # rien d'enregistré à moitié
+
+
+@override_settings(MEDIA_ROOT=TMP, SMS_BACKEND="memory")
+class RetentionTests(TestCase):
+    """Événements sans galerie : archivés 3 mois après la dernière cérémonie."""
+
+    def setUp(self):
+        from datetime import date
+
+        self.owner = make_user("0700000001", "Awa Koné")
+        self.event = make_event(self.owner, plan="decouverte")
+        self.event.ceremonies.update(date=None)
+        Ceremony.objects.filter(pk=self.event.ceremonies.first().pk).update(date=date(2026, 3, 1))
+        self.guest = Guest.objects.create(event=self.event, name="Koffi", phone="+2250500000001", status="confirme")
+
+    def purge(self):
+        out = StringIO()
+        call_command("purge_expired", stdout=out)
+        self.event.refresh_from_db()
+        return out.getvalue()
+
+    def test_kept_until_three_months_after_the_last_ceremony(self):
+        from datetime import datetime
+        from unittest.mock import patch
+
+        tz = timezone.get_current_timezone()
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 5, 31, 23, 0, tzinfo=tz)):
+            self.purge()
+        self.assertEqual(self.event.status, "publie")
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 6, 2, 1, 0, tzinfo=tz)):
+            self.purge()
+        self.assertEqual(self.event.status, "archive")
+        self.guest.refresh_from_db()
+        self.assertEqual(self.guest.name, "Invité")
+        self.assertTrue(self.guest.phone.startswith("anon-"))
+
+    def test_cover_and_card_image_are_deleted(self):
+        from django.core.files.base import ContentFile
+
+        from .test_gallery import jpeg
+
+        self.event.cover.save("c.jpg", ContentFile(jpeg().read()), save=False)
+        self.event.custom_card.save("k.jpg", ContentFile(jpeg().read()), save=True)
+        paths = [self.event.cover.path, self.event.custom_card.path]
+        with self.captureOnCommitCallbacks(execute=True):
+            self.purge()
+        self.assertFalse(self.event.cover)
+        self.assertFalse(any(os.path.exists(p) for p in paths))
+
+    def test_archived_events_are_not_processed_again(self):
+        self.purge()
+        self.assertEqual(self.event.status, "archive")
+        self.assertIn("0 événement(s) expiré(s)", self.purge())
+
+    def test_undated_event_kept_a_year(self):
+        self.event.ceremonies.update(date=None)
+        type(self.event).objects.filter(pk=self.event.pk).update(created_at=timezone.now() - timedelta(days=300))
+        self.purge()
+        self.assertEqual(self.event.status, "publie")
+        type(self.event).objects.filter(pk=self.event.pk).update(created_at=timezone.now() - timedelta(days=370))
+        self.purge()
+        self.assertEqual(self.event.status, "archive")
+
+    def test_legal_page_states_the_rule(self):
+        self.assertContains(self.client.get(reverse("legal")), "3 mois après la dernière cérémonie")

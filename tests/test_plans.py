@@ -167,3 +167,52 @@ class OldAddressTests(TestCase):
         self.assertEqual(self.event.slug, old)
         self.assertEqual(list(EventSlugAlias.objects.values_list("slug", flat=True)), ["awa-et-yao"])
         self.assertRedirects(self.client.get("/awa-et-yao/"), f"/{old}/")
+
+
+@override_settings(SMS_BACKEND="memory")
+class EventSettingsLimitsTests(TestCase):
+    def setUp(self):
+        import tempfile
+
+        self.media = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, self.media, True)
+        self.owner = make_user("0700000001", "Awa Koné")
+        self.event = make_event(self.owner, plan="premium")
+        self.client.force_login(self.owner)
+        self.url = reverse("events:settings", args=[self.event.slug])
+
+    def data(self, **extra):
+        form = self.client.get(self.url).context["form"]
+        data = {k: v for k, v in form.initial.items() if v not in (None, "") and k in form.fields and k != "cover"}
+        data.update({"card_template": ""}, **extra)
+        return data
+
+    def photo(self, size, fmt="JPEG", name="photo.jpg"):
+        import io
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", size, (200, 120, 50)).save(buf, fmt)
+        return SimpleUploadedFile(name, buf.getvalue())
+
+    def test_cover_is_reduced(self):
+        from PIL import Image
+
+        with self.settings(MEDIA_ROOT=self.media):
+            resp = self.client.post(self.url, self.data(cover=self.photo((4000, 3000))))
+            self.assertEqual(resp.status_code, 302)
+            self.event.refresh_from_db()
+            with Image.open(self.event.cover.path) as img:
+                self.assertEqual((img.format, img.size), ("JPEG", (1600, 1200)))
+
+    def test_huge_cover_is_refused(self):
+        with self.settings(MEDIA_ROOT=self.media):
+            resp = self.client.post(self.url, self.data(cover=self.photo((8000, 6000), "PNG", "a.png")))
+        self.assertContains(resp, "40 mégapixels au maximum")
+
+    def test_companions_are_capped(self):
+        resp = self.client.post(self.url, self.data(max_companions=500))
+        self.assertContains(resp, "inférieure ou égale à 10")
+        self.assertEqual(self.client.post(self.url, self.data(max_companions=10)).status_code, 302)

@@ -152,6 +152,35 @@ class EventCreateForm(forms.ModelForm):
         return value
 
 
+def reduce_cover(upload, max_bytes=10 * 1024 * 1024, max_pixels=40_000_000, width=1600):
+    """Photo de couverture : mêmes limites que l'image du carton, puis
+    version réduite (largeur WIDTH, JPEG). C'est elle qui est envoyée à
+    chaque invité et décodée pour chaque carton : une photo de téléphone de
+    8 Mo en pèse ainsi environ 300 Ko."""
+    import io
+
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from PIL import Image, ImageOps
+
+    if upload.size > max_bytes:
+        raise ValidationError("Image trop lourde (10 Mo maximum).")
+    try:
+        with Image.open(upload) as img:
+            if img.width * img.height > max_pixels:
+                raise ValidationError("Image trop grande : 40 mégapixels au maximum.")
+            img.draft("RGB", (width, width))  # JPEG : décodage directement réduit
+            img = ImageOps.exif_transpose(img)  # photo de téléphone tenue en hauteur
+            img = img.convert("RGB")
+            img.thumbnail((width, width * 2))
+            out = io.BytesIO()
+            img.save(out, "JPEG", quality=85, optimize=True, progressive=True)
+    except ValidationError:
+        raise
+    except Exception:
+        raise ValidationError("Image illisible : envoyez une photo JPEG, PNG ou WebP.")
+    return SimpleUploadedFile("couverture.jpg", out.getvalue(), content_type="image/jpeg")
+
+
 class EventSettingsForm(forms.ModelForm):
     class Meta:
         model = Event
@@ -186,6 +215,14 @@ class EventSettingsForm(forms.ModelForm):
             del self.fields["slug"]
         if not event.plan.gallery:
             del self.fields["gallery_enabled"]
+
+    def clean_cover(self):
+        from django.core.files.uploadedfile import UploadedFile
+
+        cover = self.cleaned_data.get("cover")
+        if isinstance(cover, UploadedFile):  # nouvelle photo (sinon : inchangée ou retirée)
+            return reduce_cover(cover)
+        return cover
 
     def clean_slug(self):
         slug = slugify(self.cleaned_data["slug"])
@@ -268,7 +305,7 @@ class GuestRegistrationForm(forms.Form):
         self.event, self.guest = event, guest
         if event.max_companions:
             self.fields["companions"].choices = [("", "— Choisissez —")] + [
-                (i, str(i)) for i in range(event.max_companions + 1)
+                (i, str(i)) for i in range(min(event.max_companions, Event.MAX_COMPANIONS) + 1)
             ]
         else:
             # Aucun accompagnant permis : rien à demander.

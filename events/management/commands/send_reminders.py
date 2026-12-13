@@ -4,6 +4,7 @@
     python manage.py send_reminders
 """
 
+import logging
 from datetime import timedelta
 
 from django.core.management.base import BaseCommand
@@ -11,6 +12,8 @@ from django.utils import timezone
 
 from accounts.sms import send_sms
 from events.models import Ceremony, Event, GuestCeremony, Guest
+
+logger = logging.getLogger("mesmogos")
 
 
 class Command(BaseCommand):
@@ -21,7 +24,7 @@ class Command(BaseCommand):
         ceremonies = Ceremony.objects.filter(
             date=tomorrow, event__status=Event.Status.PUBLISHED, event__plan__sms_reminders=True
         ).select_related("event")
-        sent = 0
+        sent = failed = 0
         for ceremony in ceremonies:
             links = GuestCeremony.objects.filter(ceremony=ceremony, guest__status=Guest.Status.CONFIRMED).select_related("guest")
             when = f" à {ceremony.time.strftime('%Hh%M')}" if ceremony.time else ""
@@ -31,10 +34,20 @@ class Command(BaseCommand):
                 # en double, relance après erreur) n'envoie pas deux rappels.
                 if not GuestCeremony.objects.filter(pk=link.pk, reminded_at__isnull=True).update(reminded_at=timezone.now()):
                     continue
-                send_sms(
-                    link.guest.phone,
-                    f"Rappel : {ceremony.event.title} - {ceremony.name} demain{when}{where}. "
-                    "Pensez à votre carton avec QR code.",
-                )
+                try:
+                    send_sms(
+                        link.guest.phone,
+                        f"Rappel : {ceremony.event.title} - {ceremony.name} demain{when}{where}. "
+                        "Pensez à votre carton avec QR code.",
+                    )
+                except Exception:
+                    # Fournisseur en erreur : réservation annulée pour que la
+                    # prochaine exécution réessaie, et on passe aux suivants.
+                    GuestCeremony.objects.filter(pk=link.pk).update(reminded_at=None)
+                    logger.exception("Rappel non envoyé (invité %s, cérémonie %s)", link.guest_id, ceremony.pk)
+                    failed += 1
+                    continue
                 sent += 1
         self.stdout.write(self.style.SUCCESS(f"{sent} rappel(s) envoyé(s)."))
+        if failed:
+            self.stderr.write(f"{failed} rappel(s) en échec, réessayés à la prochaine exécution.")

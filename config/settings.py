@@ -195,6 +195,11 @@ ADMIN_LOGIN_MAX_PER_ACCOUNT = 10
 # anonymisés par purge_expired. 0 = désactivé. Durée à fixer avec la
 # déclaration ARTCI.
 ACCOUNT_INACTIVE_MONTHS = int(env("ACCOUNT_INACTIVE_MONTHS", "0"))
+# Événements sans galerie conservée (events/retention.py) : archivés et
+# invités anonymisés N mois après la dernière cérémonie, ou après la
+# création si aucune cérémonie n'est datée.
+EVENT_RETENTION_MONTHS = int(env("EVENT_RETENTION_MONTHS", "3"))
+UNDATED_EVENT_RETENTION_MONTHS = int(env("UNDATED_EVENT_RETENTION_MONTHS", "12"))
 # Nombre de proxys de confiance devant Django (nginx = 1) : sert à lire la
 # vraie adresse IP dans X-Forwarded-For. 0 = utiliser REMOTE_ADDR.
 TRUSTED_PROXY_COUNT = int(env("TRUSTED_PROXY_COUNT", "0"))

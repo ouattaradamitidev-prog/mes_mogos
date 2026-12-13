@@ -158,7 +158,10 @@ class Event(models.Model):
     menu_options = models.CharField(
         "choix de menu", max_length=255, blank=True, help_text="Séparés par des virgules. Vide = pas de choix."
     )
-    max_companions = models.PositiveSmallIntegerField("accompagnants max par invité", default=2)
+    MAX_COMPANIONS = 10  # au-delà, la liste de choix de l'inscription devient énorme
+    max_companions = models.PositiveSmallIntegerField(
+        "accompagnants max par invité", default=2, validators=[MaxValueValidator(MAX_COMPANIONS)]
+    )
     gallery_enabled = models.BooleanField("galerie activée", default=True)
     gallery_published_at = models.DateTimeField(null=True, blank=True)
     # Première publication : point de départ de la conservation et seul

@@ -3,6 +3,7 @@
 import io
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
@@ -528,5 +529,12 @@ def home(request):
 
 
 def legal(request):
-    return render(request, "legal.html")
+    return render(
+        request,
+        "legal.html",
+        {
+            "retention_months": settings.EVENT_RETENTION_MONTHS,
+            "undated_retention_months": settings.UNDATED_EVENT_RETENTION_MONTHS,
+        },
+    )
 
