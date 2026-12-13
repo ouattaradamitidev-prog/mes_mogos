@@ -183,3 +183,17 @@ class PhoneCode(models.Model):
             return True
         entry.save(update_fields=["attempts"])
         return False
+
+
+class LoginFailure(models.Model):
+    """Mot de passe refusé (seule l'administration se connecte par mot de
+    passe). Sert à bloquer les essais en série ; purgé après 7 jours, comme
+    les codes, car l'adresse IP est une donnée personnelle."""
+
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    username = models.CharField(max_length=64, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = "échec de connexion"
+        verbose_name_plural = "échecs de connexion"

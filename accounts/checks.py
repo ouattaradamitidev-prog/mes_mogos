@@ -46,6 +46,13 @@ def production_settings(app_configs, **kwargs):
             hint="Mettre TRUSTED_PROXY_COUNT=1 derrière un proxy (nginx).",
             id="mesmogos.W004",
         ))
+    if not settings.ADMINS:
+        issues.append(Warning(
+            "DJANGO_ADMINS est vide : les erreurs serveur et les alertes (paiement en double à "
+            "rembourser, plafond de SMS atteint) ne sont envoyées à personne.",
+            hint="Définir DJANGO_ADMINS=adresse@exemple (plusieurs séparées par des virgules).",
+            id="mesmogos.W006",
+        ))
     if settings.SECRET_KEY.startswith("dev-only"):
         issues.append(Warning(
             "DJANGO_SECRET_KEY n'est pas définie : la clé de développement signe les sessions, "

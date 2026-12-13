@@ -15,7 +15,7 @@ from django.db.models.functions import Cast, Concat
 from django.utils import timezone
 
 from accounts.deletion import anonymize_user, inactive_users
-from accounts.models import PhoneCode
+from accounts.models import LoginFailure, PhoneCode
 from events.models import Event
 from gallery.models import Media
 from gallery.views import gallery_expires_at
@@ -60,6 +60,9 @@ class Command(BaseCommand):
         if not dry_run:
             old_codes.delete()
         self.stdout.write(f"{n} code(s) de plus de {CODES_RETENTION_DAYS} jours supprimé(s).")
+        old_failures = LoginFailure.objects.filter(created_at__lt=now - timedelta(days=CODES_RETENTION_DAYS))
+        if not dry_run:
+            old_failures.delete()
 
         # Comptes inactifs (ACCOUNT_INACTIVE_MONTHS, désactivé si 0).
         users = list(inactive_users(now))

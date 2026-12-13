@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Page introuvable · {{ PLATFORM_NAME }}{% endblock %}
+{% block content %}
+<section class="error-page">
+  <p class="error-code">404</p>
+  <h1>Page introuvable</h1>
+  <p class="muted">Cette page n'existe pas ou n'est plus en ligne. Si vous avez reçu ce lien d'un organisateur, vérifiez qu'il est complet, ou demandez-lui le bon lien.</p>
+  <p><a class="btn btn-primary" href="{% url 'home' %}">Retour à l'accueil</a>
+  {% if user.is_authenticated %}<a class="btn" href="{% url 'events:my_invitations' %}">Mes invitations</a>{% endif %}</p>
+</section>
+{% endblock %}

@@ -140,7 +140,7 @@ class DeployCheckTests(TestCase):
 
     @override_settings(
         SMS_BACKEND="fournisseur", EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend",
-        PAYMENT_BACKEND="cinetpay", TRUSTED_PROXY_COUNT=1, SECRET_KEY="x" * 50,
+        PAYMENT_BACKEND="cinetpay", TRUSTED_PROXY_COUNT=1, SECRET_KEY="x" * 50, ADMINS=["alertes@exemple.ci"],
     )
     def test_production_settings_are_clean(self):
         from accounts.checks import production_settings

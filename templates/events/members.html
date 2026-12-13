@@ -19,7 +19,9 @@
 <ul class="list">
   {% for inv, url in invites %}
   <li><span class="chip">{{ inv.get_role_display }}</span> <input type="text" readonly value="{{ url }}" onclick="this.select()">
-    <a class="btn btn-small btn-whatsapp" target="_blank" rel="noopener" href="https://wa.me/?text={{ url|urlencode }}">WhatsApp</a></li>
+    <a class="btn btn-small btn-whatsapp" target="_blank" rel="noopener" href="https://wa.me/?text={{ url|urlencode }}">WhatsApp</a>
+    <span class="small muted">valable jusqu'au {{ inv.expires_at|date:"j F à H\hi" }}</span>
+    <form method="post" class="inline">{% csrf_token %}<button class="linklike" name="revoke" value="{{ inv.pk }}">Annuler ce lien</button></form></li>
   {% endfor %}
 </ul>
 {% endif %}

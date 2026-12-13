@@ -1,6 +1,7 @@
 """Espace organisateur : création, invités, cérémonies, membres, formule."""
 
 import io
+from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -325,6 +326,18 @@ def guests_bulk(request, slug):
     return render(request, "events/guests_bulk.html", {"event": event, "form": form})
 
 
+# Un texte saisi par un invité (son nom, son menu) qui commence par l'un de
+# ces caractères serait lu comme une formule par Excel ou LibreOffice :
+# lien piégé, envoi des données ailleurs. On force ces cellules en texte.
+FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _as_plain_text(cells):
+    for cell in cells:
+        if isinstance(cell.value, str) and cell.value.startswith(FORMULA_PREFIXES):
+            cell.data_type = "s"
+
+
 @login_required
 def guests_export(request, slug):
     from openpyxl import Workbook
@@ -335,6 +348,7 @@ def guests_export(request, slug):
     ws = wb.active
     ws.title = "Invités"
     ws.append(["Nom", "Téléphone", "Statut", "Accompagnants", "Places", "Menu", "Table"] + [c.name for c in ceremonies])
+    _as_plain_text(ws[1])  # noms de cérémonies saisis par l'organisateur
     links = {}
     for link in GuestCeremony.objects.filter(guest__event=event):
         links[(link.guest_id, link.ceremony_id)] = link
@@ -344,6 +358,7 @@ def guests_export(request, slug):
             link = links.get((g.id, c.id))
             row.append("" if not link else ("Arrivé " + timezone.localtime(link.arrived_at).strftime("%H:%M") if link.arrived_at else "Invité"))
         ws.append(row)
+        _as_plain_text(ws[ws.max_row])
     buf = io.BytesIO()
     wb.save(buf)
     resp = HttpResponse(buf.getvalue(), content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -378,6 +393,11 @@ def members(request, slug):
     event = get_event_for_role(request.user, slug, MANAGE)
     form = MemberInviteForm(request.POST or None, plan=event.plan)
     if request.method == "POST":
+        if "revoke" in request.POST:
+            # Annuler un lien pas encore utilisé (envoyé à la mauvaise personne…).
+            MemberInvite.objects.filter(pk=request.POST["revoke"], event=event, used_at__isnull=True).delete()
+            messages.success(request, "Lien annulé : il ne fonctionne plus.")
+            return redirect("events:members", slug)
         if "remove" in request.POST:
             member = get_object_or_404(EventMember, pk=request.POST["remove"], event=event)
             if member.role == EventMember.Role.COORGANIZER and OWNER not in roles_for(request.user, event):
@@ -390,10 +410,10 @@ def members(request, slug):
             MemberInvite.objects.create(event=event, role=form.cleaned_data["role"], created_by=request.user)
             messages.success(request, "Lien créé. Envoyez-le à la personne concernée ; il ne sert qu'une fois.")
             return redirect("events:members", slug)
-    invites = [
-        (inv, absolute(request, inv.get_absolute_url()))
-        for inv in event.member_invites.filter(used_at__isnull=True).order_by("-created_at")
-    ]
+    pending = event.member_invites.filter(
+        used_at__isnull=True, created_at__gt=timezone.now() - timedelta(days=MemberInvite.VALID_DAYS)
+    )
+    invites = [(inv, absolute(request, inv.get_absolute_url())) for inv in pending.order_by("-created_at")]
     return render(
         request,
         "events/members.html",
@@ -406,6 +426,9 @@ def accept_invite(request, token):
     invite = get_object_or_404(MemberInvite.objects.select_related("event"), token=token)
     if invite.used_at and invite.used_by_id != request.user.id:
         messages.error(request, "Ce lien a déjà été utilisé.")
+        return redirect("events:dashboard")
+    if not invite.used_at and invite.expired:
+        messages.error(request, "Ce lien a expiré. Demandez-en un nouveau à l'organisateur.")
         return redirect("events:dashboard")
     if not invite.event.plan.allows_role(invite.role):
         messages.error(request, "Ce rôle n'est pas inclus dans la formule de cet événement.")

@@ -1,0 +1,22 @@
+{% load static %}<!DOCTYPE html>
+{# Rendue sans contexte (pas de requête, ni d'utilisateur, ni de base de données) : rien ici ne doit pouvoir échouer. #}
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Erreur momentanée · Mes Môgôs</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/">Mes Môgôs</a></header>
+  <main class="container">
+    <section class="error-page">
+      <p class="error-code">500</p>
+      <h1>Erreur momentanée</h1>
+      <p class="muted">Un problème est survenu de notre côté. L'équipe a été prévenue. Réessayez dans quelques minutes ; vos inscriptions et vos photos ne sont pas perdues.</p>
+      <p><a class="btn btn-primary" href="/">Retour à l'accueil</a></p>
+    </section>
+  </main>
+</body>
+</html>

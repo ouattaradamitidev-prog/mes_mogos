@@ -145,6 +145,10 @@ OTP_MAX_PER_IP_DAY = int(env("OTP_MAX_PER_IP_DAY", "100"))
 SMS_CODES_DAILY_MAX = int(env("SMS_CODES_DAILY_MAX", "3000"))
 # Codes faux tolérés par numéro en 24 heures avant blocage.
 OTP_MAX_FAILURES_PER_DAY = int(env("OTP_MAX_FAILURES_PER_DAY", "10"))
+# Connexion à l'administration (mot de passe) : échecs tolérés par fenêtre.
+ADMIN_LOGIN_WINDOW_MINUTES = 15
+ADMIN_LOGIN_MAX_PER_IP = 5
+ADMIN_LOGIN_MAX_PER_ACCOUNT = 10
 # Comptes sans connexion depuis ce nombre de mois et sans événement en cours :
 # anonymisés par purge_expired. 0 = désactivé. Durée à fixer avec la
 # déclaration ARTCI.
@@ -175,9 +179,29 @@ if not DEBUG:
     SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", True)
     SECURE_HSTS_SECONDS = 60 * 60 * 24 * 30
 
+# Destinataires des alertes d'erreur : adresses séparées par des virgules
+# (« Nom <adresse> » est aussi accepté).
+ADMINS = [item.strip() for item in env("DJANGO_ADMINS", "").split(",") if "@" in item]
+SERVER_EMAIL = env("SERVER_EMAIL", DEFAULT_FROM_EMAIL)
+EMAIL_SUBJECT_PREFIX = f"[{PLATFORM_NAME}] "
+
+# Erreurs serveur (500) et alertes de l'application (paiement en double à
+# rembourser, plafond de SMS atteint…) : dans les logs, et par e-mail à
+# ADMINS en production.
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "loggers": {"mesmogos": {"handlers": ["console"], "level": "INFO"}},
+    "filters": {"require_debug_false": {"()": "django.utils.log.RequireDebugFalse"}},
+    "handlers": {
+        "console": {"class": "logging.StreamHandler"},
+        "mail_admins": {
+            "level": "ERROR",
+            "filters": ["require_debug_false"],
+            "class": "django.utils.log.AdminEmailHandler",
+        },
+    },
+    "loggers": {
+        "mesmogos": {"handlers": ["console", "mail_admins"], "level": "INFO"},
+        "django.request": {"handlers": ["console", "mail_admins"], "level": "ERROR", "propagate": False},
+    },
 }

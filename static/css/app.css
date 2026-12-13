@@ -341,3 +341,8 @@ input[type=range] { width: 100%; accent-color: var(--tomato); }
   .topbar nav .nav-main::before { margin-right: .35rem; }
 }
 .topbar nav a, .topbar nav .linklike { white-space: nowrap; }
+
+/* Pages d'erreur (400, 403, 404, 500) */
+.error-page { max-width: 36rem; margin: 3rem auto; text-align: center; }
+.error-page .error-code { font-size: 4rem; font-weight: 800; line-height: 1; margin: 0 0 .5rem; color: var(--accent, #b8860b); }
+.error-page .btn { margin: .25rem; }

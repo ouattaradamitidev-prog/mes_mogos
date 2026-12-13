@@ -1,5 +1,6 @@
 import logging
 import secrets
+from datetime import timedelta
 import uuid
 
 from django.conf import settings
@@ -276,8 +277,20 @@ class MemberInvite(models.Model):
     )
     used_at = models.DateTimeField(null=True, blank=True)
 
+    # Un lien transféré par erreur ou retrouvé des mois plus tard ne doit
+    # plus ouvrir l'accès à la liste des invités.
+    VALID_DAYS = 7
+
     def get_absolute_url(self):
         return reverse("events:accept_invite", args=[self.token])
+
+    @property
+    def expires_at(self):
+        return self.created_at + timedelta(days=self.VALID_DAYS)
+
+    @property
+    def expired(self):
+        return timezone.now() > self.expires_at
 
 
 class Ceremony(models.Model):

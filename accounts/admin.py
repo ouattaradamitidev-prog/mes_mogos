@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import PhoneCode, User
+from .models import PhoneCode, User, LoginFailure
 
 
 @admin.register(User)
@@ -23,3 +23,10 @@ class PhoneCodeAdmin(admin.ModelAdmin):
     list_filter = ["purpose"]
     readonly_fields = ["phone", "purpose", "code_hash", "created_at", "attempts", "used", "verified", "ip"]
     search_fields = ["phone", "ip"]
+
+
+@admin.register(LoginFailure)
+class LoginFailureAdmin(admin.ModelAdmin):
+    list_display = ["created_at", "ip", "username"]
+    search_fields = ["ip", "username"]
+    readonly_fields = ["created_at", "ip", "username"]

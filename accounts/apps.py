@@ -5,4 +5,4 @@ class AccountsConfig(AppConfig):
     name = "accounts"
 
     def ready(self):
-        from . import checks  # noqa: F401 (enregistre les alertes de check --deploy)
+        from . import admin_guard, checks  # noqa: F401 (échecs de connexion, alertes de check --deploy)
