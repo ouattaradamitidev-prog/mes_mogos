@@ -10,6 +10,7 @@ déclaration ARTCI.
 
 from datetime import timedelta
 
+from django.contrib.sessions.models import Session
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.db.models import CharField, Max, Value
@@ -77,6 +78,14 @@ class Command(BaseCommand):
         old_failures = LoginFailure.objects.filter(created_at__lt=now - timedelta(days=CODES_RETENTION_DAYS))
         if not dry_run:
             old_failures.delete()
+
+        # Sessions de connexion expirées : Django ne les efface jamais seul
+        # (une ligne par session, avec l'identifiant de l'utilisateur).
+        expired = Session.objects.filter(expire_date__lt=now)
+        n = expired.count()
+        if not dry_run:
+            expired.delete()
+        self.stdout.write(f"{n} session(s) expirée(s) supprimée(s).")
 
         # Comptes inactifs (ACCOUNT_INACTIVE_MONTHS, désactivé si 0).
         users = list(inactive_users(now))

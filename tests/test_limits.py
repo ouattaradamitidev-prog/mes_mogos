@@ -154,3 +154,16 @@ class PurgeCodesTests(TestCase):
         PhoneCode.issue("+2250700000002", ip="203.0.113.6")
         call_command("purge_expired", stdout=StringIO())
         self.assertEqual(list(PhoneCode.objects.values_list("phone", flat=True)), ["+2250700000002"])
+
+    def test_purge_removes_expired_sessions(self):
+        from django.contrib.sessions.backends.db import SessionStore
+        from django.contrib.sessions.models import Session
+
+        for age in (-1, 1):  # expirée hier, valable demain
+            store = SessionStore()
+            store["x"] = age
+            store.set_expiry(age * 86400)
+            store.save()
+        call_command("purge_expired", stdout=StringIO())
+        self.assertEqual(Session.objects.count(), 1)
+        self.assertGreater(Session.objects.get().expire_date, timezone.now())

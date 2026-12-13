@@ -235,6 +235,9 @@ EMAIL_SUBJECT_PREFIX = f"[{PLATFORM_NAME}] "
 # Erreurs serveur (500) et alertes de l'application (paiement en double à
 # rembourser, plafond de SMS atteint…) : dans les logs, et par e-mail à
 # ADMINS en production.
+# Codes et données personnelles masqués dans les rapports d'erreur (config/reporting.py).
+DEFAULT_EXCEPTION_REPORTER_FILTER = "config.reporting.PersonalDataReporterFilter"
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

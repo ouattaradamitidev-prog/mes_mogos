@@ -80,8 +80,9 @@
   function sync() {
     if (!queue.length || !navigator.onLine) return Promise.resolve();
     var batch = queue.slice();
-    return post(app.dataset.syncUrl, { scans: batch }).then(function () {
+    return post(app.dataset.syncUrl, { scans: batch }).then(function (res) {
       queue = queue.slice(batch.length); save();
+      if (res.conflicts && res.conflicts.length) showConflicts(res.conflicts);
     }).catch(function () {});
   }
 
@@ -104,6 +105,20 @@
     els.result.className = "result " + r.color;
     els.result.innerHTML = html;
     if (navigator.vibrate) navigator.vibrate(r.color === "green" ? 80 : [80, 60, 80]);
+  }
+
+  // Laissés entrer hors ligne alors qu'ils étaient déjà entrés par une
+  // autre entrée : le même carton a servi deux fois.
+  function showConflicts(list) {
+    var html = "<div class='r-title'>Carton utilisé deux fois</div>";
+    list.slice(0, 5).forEach(function (c) {
+      html += "<div>" + escapeHtml(c.name) + " (" + escapeHtml(c.ceremony) + ") : déjà entré à " +
+        time(c.first_scan) + " par une autre entrée, à nouveau ici à " + time(c.scanned_at) + "</div>";
+    });
+    if (list.length > 5) html += "<div>… et " + (list.length - 5) + " autre(s)</div>";
+    els.result.className = "result orange";
+    els.result.innerHTML = html;
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
   }
 
   function escapeHtml(s) {

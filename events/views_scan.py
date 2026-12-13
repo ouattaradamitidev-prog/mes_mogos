@@ -8,6 +8,7 @@ enregistrées hors ligne sont envoyées au serveur dès que le réseau revient
 
 import hashlib
 import json
+import logging
 from datetime import timedelta
 
 from django.contrib.auth.decorators import login_required
@@ -24,6 +25,8 @@ from django.views.decorators.http import require_POST
 from .models import Ceremony, Guest, GuestCeremony
 from .permissions import SCAN, get_event_for_role
 from .services import scan_result
+
+logger = logging.getLogger("mesmogos")
 
 
 def _scan_event(request, slug):
@@ -172,12 +175,44 @@ def scan_sync(request, slug):
         return HttpResponseBadRequest()
     ceremonies = {c.pk: c for c in event.ceremonies.all()}
     now = timezone.now()
-    results = []
+    synced, conflicts = 0, []
     for item in items:
         try:
             ceremony = ceremonies[int(item["ceremony"])]
         except (KeyError, ValueError, TypeError):
             continue
         scanned_at = _plausible_scan_time(item.get("scanned_at"), event, now)
-        results.append(_check(request, event, item.get("payload"), ceremony, scanned_at))
-    return JsonResponse({"synced": len(results)})
+        result = _check(request, event, item.get("payload"), ceremony, scanned_at)
+        synced += 1
+        if result["result"] != "already":
+            continue
+        link = _arrival(event, item.get("payload"), ceremony)
+        if link is None:  # invité supprimé entre-temps
+            continue
+        resend = link["scanned_by_id"] == request.user.id and abs(link["arrived_at"] - scanned_at) < timedelta(seconds=1)
+        if not resend:
+            # Laissé entrer hors ligne ici alors qu'il était déjà entré
+            # ailleurs : le même carton a servi deux fois.
+            conflicts.append({
+                "name": result["name"],
+                "ceremony": ceremony.name,
+                "first_scan": result["first_scan"],
+                "scanned_at": scanned_at.isoformat(),
+            })
+            logger.warning(
+                "Carton utilisé deux fois hors ligne : événement %s, cérémonie %s, invité %s",
+                event.pk, ceremony.pk, link["guest_id"],
+            )
+    return JsonResponse({"synced": synced, "conflicts": conflicts})
+
+
+def _arrival(event, payload, ceremony):
+    """Premier passage enregistré. Sert à distinguer un second passage d'un
+    même scan renvoyé (réponse de synchronisation perdue en route) : même
+    contrôleur, même heure."""
+    token = Guest.token_from_payload(payload or "")
+    return (
+        GuestCeremony.objects.filter(guest__event=event, guest__qr_token=token, ceremony=ceremony)
+        .values("arrived_at", "scanned_by_id", "guest_id")
+        .first()
+    )

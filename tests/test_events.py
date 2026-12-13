@@ -323,6 +323,31 @@ class ScanTests(TestCase):
             content_type="application/json",
         )
 
+    def test_card_used_twice_offline_is_reported(self):
+        """Deux contrôleurs hors ligne laissent entrer le même carton :
+        le second est signalé à la synchronisation."""
+        type(self.event).objects.filter(pk=self.event.pk).update(created_at=timezone.now() - timedelta(days=30))
+        first = (timezone.now() - timedelta(minutes=20)).replace(microsecond=0)
+        second = (timezone.now() - timedelta(minutes=10)).replace(microsecond=0)
+        self.assertEqual(self.sync(first.isoformat()).json()["conflicts"], [])
+        other = make_user("0700000004")
+        EventMember.objects.create(event=self.event, user=other, role="controleur")
+        self.client.force_login(other)
+        with self.assertLogs("mesmogos", "WARNING"):
+            conflicts = self.sync(second.isoformat()).json()["conflicts"]
+        self.assertEqual(len(conflicts), 1)
+        self.assertEqual(conflicts[0]["name"], self.guest.name)
+        self.assertEqual(conflicts[0]["first_scan"], first.isoformat())
+        link = GuestCeremony.objects.get(guest=self.guest, ceremony=self.reception)
+        self.assertEqual(link.arrived_at, first)  # premier passage conservé
+
+    def test_resent_sync_is_not_a_conflict(self):
+        """Réponse perdue : le téléphone renvoie les mêmes scans."""
+        type(self.event).objects.filter(pk=self.event.pk).update(created_at=timezone.now() - timedelta(days=30))
+        scanned = (timezone.now() - timedelta(minutes=10)).replace(microsecond=0).isoformat()
+        self.sync(scanned)
+        self.assertEqual(self.sync(scanned).json()["conflicts"], [])
+
     def test_implausible_offline_time_is_replaced(self):
         """Téléphone mal réglé : 2019, 2030, ou une valeur illisible."""
         for bad in ["2019-01-01T10:00:00+00:00", "2030-01-01T10:00:00+00:00", "2026-12-13T10:00:00", "n'importe quoi"]:

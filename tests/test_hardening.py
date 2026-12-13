@@ -362,3 +362,26 @@ class ReservedSlugTests(TestCase):
             if slug and resolve(f"/{slug}/").view_name != "events:public":
                 self.assertIn(slug, RESERVED_SLUGS, f"/{slug}/ est une page du site : adresse à réserver")
         self.assertEqual(Event.unique_slug("Hors ligne"), "hors-ligne-evenement")
+
+
+class ErrorReportTests(TestCase):
+    def test_codes_and_numbers_are_masked_in_error_reports(self):
+        """L'e-mail envoyé aux administrateurs sur une erreur 500 ne contient
+        ni le code de connexion ni le numéro saisis."""
+        import sys
+
+        from django.test import RequestFactory
+        from django.views.debug import ExceptionReporter
+
+        request = RequestFactory().post(
+            "/compte/connexion/code/", {"code": "482913", "phone": "0700000001", "attending": "oui"}
+        )
+        try:
+            raise RuntimeError("panne")
+        except RuntimeError:
+            exc_info = sys.exc_info()
+        with self.settings(DEBUG=False):
+            text = ExceptionReporter(request, *exc_info).get_traceback_text()
+        self.assertNotIn("482913", text)
+        self.assertNotIn("0700000001", text)
+        self.assertIn("oui", text)  # le reste du formulaire reste lisible
