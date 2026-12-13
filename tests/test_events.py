@@ -309,14 +309,29 @@ class ScanTests(TestCase):
         data = self.client.get(reverse("events:scan_data", args=[self.event.slug])).json()
         self.assertIn(self.guest.qr_token, data["guests"])
         self.assertNotIn("phone", json.dumps(data))
-        resp = self.client.post(
-            reverse("events:scan_sync", args=[self.event.slug]),
-            json.dumps({"scans": [{"payload": self.guest.qr_payload, "ceremony": self.reception.pk, "scanned_at": "2026-12-20T18:05:00+00:00"}]}),
-            content_type="application/json",
-        )
+        type(self.event).objects.filter(pk=self.event.pk).update(created_at=timezone.now() - timedelta(days=30))
+        scanned = (timezone.now() - timedelta(minutes=10)).replace(microsecond=0)
+        resp = self.sync(scanned.isoformat())
         self.assertEqual(resp.json()["synced"], 1)
         link = GuestCeremony.objects.get(guest=self.guest, ceremony=self.reception)
-        self.assertEqual(link.arrived_at.isoformat(), "2026-12-20T18:05:00+00:00")
+        self.assertEqual(link.arrived_at, scanned)  # heure du téléphone conservée
+
+    def sync(self, scanned_at):
+        return self.client.post(
+            reverse("events:scan_sync", args=[self.event.slug]),
+            json.dumps({"scans": [{"payload": self.guest.qr_payload, "ceremony": self.reception.pk, "scanned_at": scanned_at}]}),
+            content_type="application/json",
+        )
+
+    def test_implausible_offline_time_is_replaced(self):
+        """Téléphone mal réglé : 2019, 2030, ou une valeur illisible."""
+        for bad in ["2019-01-01T10:00:00+00:00", "2030-01-01T10:00:00+00:00", "2026-12-13T10:00:00", "n'importe quoi"]:
+            with self.subTest(bad):
+                GuestCeremony.objects.filter(guest=self.guest).update(arrived_at=None)
+                before = timezone.now()
+                self.sync(bad)
+                link = GuestCeremony.objects.get(guest=self.guest, ceremony=self.reception)
+                self.assertGreaterEqual(link.arrived_at, before)  # heure de réception
 
     def test_excel_export(self):
         self.client.force_login(self.owner)

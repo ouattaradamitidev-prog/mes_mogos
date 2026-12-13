@@ -72,7 +72,9 @@ class GalleryTests(TestCase):
         resp = self.client.get(view)
         self.assertEqual(len(resp.context["albums"]), 1)
         thumb = resp.context["albums"][0][1][0]["thumb"]
-        self.assertEqual(self.client.get(thumb).status_code, 200)
+        resp = self.client.get(thumb)
+        resp.close()  # referme le fichier servi
+        self.assertEqual(resp.status_code, 200)
         # Un inconnu connecté ne voit ni la galerie ni le fichier, même avec le lien.
         self.client.force_login(self.stranger)
         self.assertEqual(self.client.get(view).status_code, 302)

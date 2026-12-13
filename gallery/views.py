@@ -76,7 +76,11 @@ def upload(request, slug):
     if request.method == "POST":
         title = request.POST.get("title", "").strip()
         ceremony = event.ceremonies.filter(pk=request.POST.get("ceremony") or None).first()
-        if title or ceremony:
+        max_len = Album._meta.get_field("title").max_length
+        if len(title) > max_len:
+            # Sans ce contrôle, PostgreSQL refuserait l'enregistrement (erreur 500).
+            messages.error(request, f"Titre trop long : {max_len} caractères au plus.")
+        elif title or ceremony:
             Album.objects.create(event=event, ceremony=ceremony, title=title or ceremony.name, order=event.albums.count())
             messages.success(request, "Album créé.")
         return redirect("gallery:upload", slug)

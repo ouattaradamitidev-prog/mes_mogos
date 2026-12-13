@@ -1,0 +1,66 @@
+# Tests à chaque envoi sur main et à chaque pull request, sur PostgreSQL
+# comme en production : les verrous (limite d'invités, paiements) et les
+# longueurs maximales y sont réellement appliqués, contrairement à SQLite.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: mesmogos
+          POSTGRES_USER: mesmogos
+          POSTGRES_PASSWORD: mesmogos
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mesmogos"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      POSTGRES_DB: mesmogos
+      POSTGRES_USER: mesmogos
+      POSTGRES_PASSWORD: mesmogos
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-prod.txt
+
+      - name: Dépendances
+        run: pip install -r requirements-prod.txt
+
+      - name: Migrations à jour
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Contrôles Django
+        run: python manage.py check
+
+      - name: Tests (PostgreSQL)
+        run: python manage.py test tests --parallel 4

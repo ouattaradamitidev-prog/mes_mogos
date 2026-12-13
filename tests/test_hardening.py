@@ -134,3 +134,38 @@ class AdminLoginGuardTests(TestCase):
         LoginFailure.objects.update(created_at=timezone.now() - timedelta(minutes=16))
         resp = self.login("mot-de-passe-de-test-long")
         self.assertEqual(resp.status_code, 302)
+
+
+class InputLengthTests(TestCase):
+    """Des saisies trop longues : refusées proprement, pas d'erreur 500 sous
+    PostgreSQL (SQLite, utilisé en local, ne vérifie pas les longueurs)."""
+
+    def setUp(self):
+        self.owner = make_user("0700000001", "Awa Koné")
+        self.client.force_login(self.owner)
+
+    def test_bulk_import_skips_too_long_names(self):
+        event = make_event(self.owner)
+        lines = f"{'A' * 151}, 0500000010\nKoffi Yao, 0500000011"
+        resp = self.client.post(reverse("events:guests_bulk", args=[event.slug]), {"lines": lines}, follow=True)
+        self.assertContains(resp, "Ligne 1 : nom trop long")
+        self.assertEqual(list(event.guests.values_list("name", flat=True)), ["Koffi Yao"])
+
+    def test_album_title_too_long_is_refused(self):
+        event = make_event(self.owner, plan="premium")
+        url = reverse("gallery:upload", args=[event.slug])
+        self.client.get(url)
+        before = event.albums.count()
+        resp = self.client.post(url, {"title": "x" * 101}, follow=True)
+        self.assertContains(resp, "Titre trop long")
+        self.assertEqual(event.albums.count(), before)
+
+
+class LegalPageTests(TestCase):
+    def test_describes_what_the_app_does(self):
+        resp = self.client.get(reverse("legal"))
+        for text in ["appareil de confiance", "7 jours", "supprimer définitivement", "effacée", "supprimer votre compte"]:
+            self.assertContains(resp, text)
+        self.assertNotContains(resp, "mailto:")
+        with self.settings(CONTACT_EMAIL="donnees@exemple.ci"):
+            self.assertContains(self.client.get(reverse("legal")), "mailto:donnees@exemple.ci")

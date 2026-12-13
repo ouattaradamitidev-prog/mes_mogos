@@ -296,6 +296,7 @@ def guest_edit(request, slug, pk=None):
 def guests_bulk(request, slug):
     event = get_event_for_role(request.user, slug, MANAGE)
     form = BulkGuestForm(request.POST or None)
+    name_max = Guest._meta.get_field("name").max_length
     if request.method == "POST" and form.is_valid():
         created, errors = 0, []
         all_ceremonies = list(event.ceremonies.all())
@@ -306,13 +307,19 @@ def guests_bulk(request, slug):
                 errors.insert(0, f"Liste pleine ({event.guest_list_cap()} personnes au plus avec la formule {event.plan.name}) : import arrêté à la ligne {n}.")
                 break
             name, _, phone = line.rpartition(",")
+            name = name.strip()
+            if len(name) > name_max:
+                # Sans ce contrôle, PostgreSQL refuserait l'enregistrement et
+                # l'import s'arrêterait au milieu sur une erreur 500.
+                errors.append(f"Ligne {n} : nom trop long ({name_max} caractères au plus)")
+                continue
             try:
                 phone = normalize_phone(phone)
             except Exception:
                 errors.append(f"Ligne {n} : numéro invalide")
                 continue
             try:
-                guest = Guest.objects.create(event=event, name=name.strip() or phone, phone=phone, added_by_organizer=True)
+                guest = Guest.objects.create(event=event, name=name or phone, phone=phone, added_by_organizer=True)
             except IntegrityError:
                 errors.append(f"Ligne {n} : numéro déjà dans la liste")
                 continue

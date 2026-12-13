@@ -8,6 +8,7 @@ enregistrées hors ligne sont envoyées au serveur dès que le réseau revient
 
 import hashlib
 import json
+from datetime import timedelta
 
 from django.contrib.auth.decorators import login_required
 from django.contrib.staticfiles import finders
@@ -141,6 +142,25 @@ def scan_check(request, slug):
     return JsonResponse(_check(request, event, body.get("payload"), ceremony))
 
 
+# Marge pour l'horloge d'un téléphone un peu en avance.
+CLOCK_TOLERANCE = timedelta(minutes=5)
+
+
+def _plausible_scan_time(value, event, now):
+    """Heure d'un scan fait hors ligne, donnée par le téléphone. Un téléphone
+    mal réglé peut envoyer 2019 ou 2030 : hors de la période possible (de la
+    création de l'événement à maintenant), on retient l'heure de réception."""
+    try:
+        scanned_at = parse_datetime(value or "")
+    except (TypeError, ValueError):
+        scanned_at = None
+    if scanned_at is None or timezone.is_naive(scanned_at):
+        return now
+    if not (event.created_at <= scanned_at <= now + CLOCK_TOLERANCE):
+        return now
+    return min(scanned_at, now)
+
+
 @login_required
 @require_POST
 def scan_sync(request, slug):
@@ -151,12 +171,13 @@ def scan_sync(request, slug):
     except (ValueError, KeyError, TypeError):
         return HttpResponseBadRequest()
     ceremonies = {c.pk: c for c in event.ceremonies.all()}
+    now = timezone.now()
     results = []
     for item in items:
         try:
             ceremony = ceremonies[int(item["ceremony"])]
         except (KeyError, ValueError, TypeError):
             continue
-        scanned_at = parse_datetime(item.get("scanned_at") or "") or timezone.now()
+        scanned_at = _plausible_scan_time(item.get("scanned_at"), event, now)
         results.append(_check(request, event, item.get("payload"), ceremony, scanned_at))
     return JsonResponse({"synced": len(results)})

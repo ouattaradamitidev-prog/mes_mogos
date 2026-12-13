@@ -23,7 +23,7 @@ def card_file(size=(1200, 1700), fmt="PNG", name="carton.png"):
 
 def dark_pixels(img, box):
     region = img.crop(box).convert("L")
-    return sum(1 for p in region.getdata() if p < 60)
+    return sum(1 for p in region.get_flattened_data() if p < 60)
 
 
 @override_settings(MEDIA_ROOT=TMP)

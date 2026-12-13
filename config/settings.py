@@ -31,6 +31,9 @@ PLATFORM_NAME = env("PLATFORM_NAME", "Mes Môgôs")
 PLATFORM_DOMAIN = env("PLATFORM_DOMAIN", "mesmogos.ci")
 # Le studio qui développe et édite la plateforme.
 STUDIO_NAME = "ROOT STUDIO | IT"
+# Adresse affichée dans « Conditions et données personnelles » pour exercer
+# ses droits (vide : la page renvoie vers le studio).
+CONTACT_EMAIL = env("CONTACT_EMAIL", "")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
