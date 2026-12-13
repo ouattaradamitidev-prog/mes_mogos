@@ -360,10 +360,18 @@ class OrganizerGuestForm(forms.ModelForm):
 
 
 class BulkGuestForm(forms.Form):
+    MAX_LINES = 1000
+
     lines = forms.CharField(
         label="Une ligne par invité : Nom, téléphone",
         widget=forms.Textarea(attrs={"rows": 8, "placeholder": "Awa Koné, 07 00 00 00 01\nYao Kouassi, 05 00 00 00 02"}),
     )
+
+    def clean_lines(self):
+        lines = self.cleaned_data["lines"]
+        if sum(1 for line in lines.splitlines() if line.strip()) > self.MAX_LINES:
+            raise ValidationError(f"{self.MAX_LINES} lignes au plus par import : découpez votre liste.")
+        return lines
 
 
 class MemberInviteForm(forms.Form):

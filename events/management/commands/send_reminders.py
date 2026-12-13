@@ -26,7 +26,11 @@ class Command(BaseCommand):
             links = GuestCeremony.objects.filter(ceremony=ceremony, guest__status=Guest.Status.CONFIRMED).select_related("guest")
             when = f" à {ceremony.time.strftime('%Hh%M')}" if ceremony.time else ""
             where = f", {ceremony.venue}" if ceremony.venue else ""
-            for link in links:
+            for link in links.filter(reminded_at__isnull=True):
+                # Réservé avant l'envoi : une commande lancée deux fois (cron
+                # en double, relance après erreur) n'envoie pas deux rappels.
+                if not GuestCeremony.objects.filter(pk=link.pk, reminded_at__isnull=True).update(reminded_at=timezone.now()):
+                    continue
                 send_sms(
                     link.guest.phone,
                     f"Rappel : {ceremony.event.title} — {ceremony.name} demain{when}{where}. "

@@ -110,9 +110,12 @@ def event_overview(request, slug):
 @login_required
 def event_settings(request, slug):
     event = get_event_for_role(request.user, slug, MANAGE)
+    old_cover = event.cover.name if event.cover else None
     form = EventSettingsForm(request.POST or None, request.FILES or None, instance=event)
     if request.method == "POST" and form.is_valid():
         event = form.save()
+        if old_cover and old_cover != (event.cover.name if event.cover else None):
+            event.cover.storage.delete(old_cover)  # ancienne couverture remplacée ou retirée
         messages.success(request, "Réglages enregistrés.")
         return redirect("events:settings", event.slug)
     return render(request, "events/settings.html", {"event": event, "form": form})
@@ -276,7 +279,12 @@ def guest_edit(request, slug, pk=None):
         # l'événement, comme pour les inscriptions des invités.
         with transaction.atomic():
             lock_event(event)
-            saved = form.is_valid() and form.save()
+            saved = False
+            if form.is_valid():
+                if guest is None and event.guest_list_full():
+                    form.add_error(None, f"Liste pleine : {event.guest_list_cap()} personnes au plus avec la formule {event.plan.name}.")
+                else:
+                    saved = form.save()
         if saved:
             messages.success(request, "Invité enregistré.")
             return redirect("events:guests", slug)
@@ -293,6 +301,9 @@ def guests_bulk(request, slug):
         for n, line in enumerate(form.cleaned_data["lines"].splitlines(), start=1):
             if not line.strip():
                 continue
+            if event.guest_list_full():
+                errors.insert(0, f"Liste pleine ({event.guest_list_cap()} personnes au plus avec la formule {event.plan.name}) : import arrêté à la ligne {n}.")
+                break
             name, _, phone = line.rpartition(",")
             try:
                 phone = normalize_phone(phone)

@@ -156,6 +156,10 @@ class Event(models.Model):
     max_companions = models.PositiveSmallIntegerField("accompagnants max par invité", default=2)
     gallery_enabled = models.BooleanField("galerie activée", default=True)
     gallery_published_at = models.DateTimeField(null=True, blank=True)
+    # Première publication : point de départ de la conservation et seul
+    # moment où les invités sont prévenus par SMS. Dépublier puis republier
+    # ne la change pas (ni nouvel envoi de SMS, ni conservation prolongée).
+    gallery_first_published_at = models.DateTimeField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -179,6 +183,18 @@ class Event(models.Model):
     @property
     def menu_choices(self):
         return [m.strip() for m in self.menu_options.split(",") if m.strip()]
+
+    # La liste peut dépasser le nombre de places (tout le monde ne vient pas),
+    # mais pas sans limite : deux fois les invités de la formule.
+    GUEST_LIST_FACTOR = 2
+
+    def guest_list_cap(self):
+        """Nombre maximal de lignes dans la liste d'invités (None = illimité)."""
+        return self.plan.max_guests * self.GUEST_LIST_FACTOR if self.plan.max_guests else None
+
+    def guest_list_full(self, adding=1):
+        cap = self.guest_list_cap()
+        return cap is not None and self.guests.count() + adding > cap
 
     @property
     def gallery_published(self):
@@ -353,6 +369,7 @@ class GuestCeremony(models.Model):
     guest = models.ForeignKey(Guest, on_delete=models.CASCADE, related_name="ceremony_links")
     ceremony = models.ForeignKey(Ceremony, on_delete=models.CASCADE, related_name="guest_links")
     arrived_at = models.DateTimeField("arrivé le", null=True, blank=True)
+    reminded_at = models.DateTimeField("rappel SMS envoyé le", null=True, blank=True, editable=False)
     scanned_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )

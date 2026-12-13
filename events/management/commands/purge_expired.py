@@ -33,7 +33,7 @@ class Command(BaseCommand):
     def handle(self, *args, dry_run=False, **options):
         now = timezone.now()
         count = 0
-        for event in Event.objects.filter(gallery_published_at__isnull=False).select_related("plan"):
+        for event in Event.objects.filter(gallery_first_published_at__isnull=False).select_related("plan"):
             expires = gallery_expires_at(event)
             if not expires or expires > now:
                 continue

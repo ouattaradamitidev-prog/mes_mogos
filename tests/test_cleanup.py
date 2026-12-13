@@ -1,0 +1,149 @@
+"""Galerie publiée une seule fois, suppression des fichiers, archive ZIP,
+rappels uniques et liste d'invités plafonnée."""
+
+import io
+import os
+import shutil
+import tempfile
+import zipfile
+from datetime import timedelta
+from io import StringIO
+
+from django.core.management import call_command
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.sms import MemoryBackend
+from events.models import Ceremony, EventMember, Guest, GuestCeremony
+from gallery.models import Media
+
+from .helpers import make_event, make_user
+from .test_gallery import jpeg
+
+TMP = tempfile.mkdtemp()
+
+
+@override_settings(MEDIA_ROOT=TMP, SMS_BACKEND="memory")
+class GalleryCleanupTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(TMP, ignore_errors=True)
+
+    def setUp(self):
+        MemoryBackend.outbox.clear()
+        self.owner = make_user("0700000001", "Awa Koné")
+        self.event = make_event(self.owner, plan="premium")
+        for i in range(3):
+            Guest.objects.create(event=self.event, name=f"Invité {i}", phone=f"+22505000000{i}", status="confirme")
+        photographer = make_user("0700000002", "Studio")
+        EventMember.objects.create(event=self.event, user=photographer, role="photographe")
+        self.client.force_login(photographer)
+        self.client.get(reverse("gallery:upload", args=[self.event.slug]))
+        self.album = self.event.albums.first()
+        self.client.post(reverse("gallery:upload_file", args=[self.event.slug]), {"album": self.album.pk, "file": jpeg()})
+        self.media = Media.objects.get()
+        self.client.force_login(self.owner)
+        self.manage = reverse("gallery:manage", args=[self.event.slug])
+
+    def paths(self, media):
+        return [f.path for f in (media.original, media.web, media.thumb)]
+
+    def test_guests_notified_only_once_and_retention_not_reset(self):
+        self.client.post(self.manage, {"action": "publish"})
+        self.assertEqual(len(MemoryBackend.outbox), 3)
+        self.event.refresh_from_db()
+        first = self.event.gallery_first_published_at
+        for _ in range(3):
+            self.client.post(self.manage, {"action": "unpublish"})
+            self.client.post(self.manage, {"action": "publish"})
+        self.event.refresh_from_db()
+        self.assertEqual(len(MemoryBackend.outbox), 3)  # aucun nouveau SMS
+        self.assertTrue(self.event.gallery_published)
+        self.assertEqual(self.event.gallery_first_published_at, first)  # conservation inchangée
+
+    def test_purge_still_happens_after_unpublishing(self):
+        self.client.post(self.manage, {"action": "publish"})
+        self.client.post(self.manage, {"action": "unpublish"})
+        type(self.event).objects.filter(pk=self.event.pk).update(
+            gallery_first_published_at=timezone.now() - timedelta(days=400)
+        )
+        call_command("purge_expired", stdout=StringIO())
+        self.assertFalse(Media.objects.exists())
+
+    def test_delete_photo_removes_files(self):
+        paths = self.paths(self.media)
+        self.assertTrue(all(os.path.exists(p) for p in paths))
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.client.post(self.manage, {"action": "delete", "media": self.media.pk}, HTTP_HX_REQUEST="true")
+        self.assertEqual(resp.content, b"")
+        self.assertFalse(Media.objects.exists())
+        self.assertFalse(any(os.path.exists(p) for p in paths))
+
+    def test_photographer_cannot_delete(self):
+        self.client.force_login(EventMember.objects.get(role="photographe").user)
+        resp = self.client.post(self.manage, {"action": "delete", "media": self.media.pk})
+        self.assertEqual(resp.status_code, 404)
+        self.assertTrue(Media.objects.exists())
+
+    def test_deleting_event_removes_its_files(self):
+        paths = self.paths(self.media)
+        self.event.cover.save("couv.jpg", jpeg(), save=True)
+        paths.append(self.event.cover.path)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(reverse("events:delete", args=[self.event.slug]), {"confirm": self.event.slug})
+        self.assertFalse(type(self.event).objects.filter(pk=self.event.pk).exists())
+        self.assertFalse(any(os.path.exists(p) for p in paths))
+
+    def test_zip_names_are_sanitized(self):
+        self.album.title = "../../Windows/System32"
+        self.album.save()
+        Media.objects.filter(pk=self.media.pk).update(original_name="../../evil.exe")
+        resp = self.client.get(reverse("gallery:zip", args=[self.event.slug]))
+        data = b"".join(resp.streaming_content)
+        resp.close()
+        names = zipfile.ZipFile(io.BytesIO(data)).namelist()
+        self.assertEqual(len(names), 1)
+        self.assertNotIn("..", names[0])
+        self.assertTrue(names[0].endswith(".jpg"))
+        self.assertTrue(names[0].startswith("windowssystem32/"))
+
+
+@override_settings(SMS_BACKEND="memory")
+class ReminderTests(TestCase):
+    def test_reminder_sent_once_even_if_command_runs_twice(self):
+        MemoryBackend.outbox.clear()
+        owner = make_user("0700000001", "Awa Koné")
+        event = make_event(owner, plan="premium")
+        ceremony = Ceremony.objects.filter(event=event).first()
+        ceremony.date = timezone.localdate() + timedelta(days=1)
+        ceremony.save()
+        guest = Guest.objects.create(event=event, name="Koffi", phone="+2250500000010", status="confirme")
+        GuestCeremony.objects.create(guest=guest, ceremony=ceremony)
+        call_command("send_reminders", stdout=StringIO())
+        call_command("send_reminders", stdout=StringIO())
+        self.assertEqual(sum(1 for p, m in MemoryBackend.outbox if m.startswith("Rappel")), 1)
+
+
+class GuestListCapTests(TestCase):
+    def setUp(self):
+        self.owner = make_user("0700000001", "Awa Koné")
+        self.event = make_event(self.owner, plan="decouverte")  # 50 invités -> 100 lignes
+        self.client.force_login(self.owner)
+
+    def test_bulk_import_stops_at_the_cap(self):
+        lines = "\n".join(f"Invité {i}, 05{i:08d}" for i in range(120))
+        self.client.post(reverse("events:guests_bulk", args=[self.event.slug]), {"lines": lines})
+        self.assertEqual(self.event.guests.count(), 100)
+
+    def test_bulk_import_line_limit(self):
+        lines = "\n".join(f"Invité {i}, 05{i:08d}" for i in range(1001))
+        resp = self.client.post(reverse("events:guests_bulk", args=[self.event.slug]), {"lines": lines})
+        self.assertContains(resp, "1000 lignes au plus")
+        self.assertEqual(self.event.guests.count(), 0)
+
+    def test_unlimited_plan_has_no_cap(self):
+        event = make_event(self.owner, plan="prestige", title="Grande fête")
+        self.assertIsNone(event.guest_list_cap())
+        self.assertFalse(event.guest_list_full(adding=10_000))

@@ -16,11 +16,16 @@
       <span class="chip chip-ok">Publiée</span>{% if expires_at %} <span class="small muted">jusqu'au {{ expires_at|date:"j F Y" }}</span>{% endif %}
       <button class="linklike" name="action" value="unpublish">Dépublier</button>
     {% else %}
-      <button class="btn btn-primary" name="action" value="publish" onclick="return confirm('Publier la galerie et prévenir les invités par SMS ?')">Publier et prévenir les invités</button>
+      {% if event.gallery_first_published_at %}
+      <button class="btn btn-primary" name="action" value="publish">Republier</button>
+      <span class="small muted">Les invités ont déjà été prévenus ; conservation jusqu'au {{ expires_at|date:"j F Y" }}.</span>
+      {% else %}
+      <button class="btn btn-primary" name="action" value="publish" onclick="return confirm('Publier la galerie et prévenir les invités par SMS ? Ils ne sont prévenus qu’une fois.')">Publier et prévenir les invités</button>
+      {% endif %}
     {% endif %}
   </form>
 </div>
-<p class="small muted">Touchez une photo pour la masquer ou la réafficher avant publication.</p>
+<p class="small muted">Touchez une photo pour la masquer ou la réafficher. « Supprimer » l'efface définitivement (photo ratée, personne qui demande à être retirée) et libère l'espace.</p>
 {% for album, items in albums %}
   <h3>{{ album.title }} <span class="small muted">({{ items|length }})</span></h3>
   <div class="thumbs">{% for m, url in items %}{% include "gallery/_manage_tile.html" %}{% empty %}<p class="muted small">Vide.</p>{% endfor %}</div>

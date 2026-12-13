@@ -278,6 +278,8 @@ input[type=range] { width: 100%; accent-color: var(--tomato); }
 .thumbs img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
 .tile button { border: 0; padding: 0; background: none; position: relative; cursor: pointer; width: 100%; }
 .tile.is-hidden img { opacity: .3; }
+.tile-delete { text-align: center; }
+.tile-delete button { font-size: .75rem; color: #b42318; }
 .hidden-label { position: absolute; inset: auto 0 .3rem; text-align: center; font-family: "Archivo"; font-variation-settings: "wght" 800, "wdth" 72; text-transform: uppercase; font-size: .8rem; color: var(--err); }
 .video-tile { display: flex; aspect-ratio: 1; align-items: center; justify-content: center; background: var(--ink); color: var(--cream); font-size: .8rem; padding: .3rem; }
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: .5rem; }

@@ -1,4 +1,5 @@
 import calendar
+import shutil
 import mimetypes
 import tempfile
 import zipfile
@@ -9,13 +10,14 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.db.models import Sum
-from django.http import FileResponse, Http404, HttpResponseBadRequest, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.text import slugify
 from django.views.decorators.http import require_POST
 
-from events.models import Guest
+from events.models import Event, Guest
 from events.permissions import MANAGE, UPLOAD, get_event_for_role, guest_for, roles_for
 from events.services import notify_gallery_published
 
@@ -36,9 +38,9 @@ def add_months(dt, months):
 
 
 def gallery_expires_at(event):
-    if not event.gallery_published_at or not event.plan.retention_months:
+    if not event.gallery_first_published_at or not event.plan.retention_months:
         return None
-    return add_months(event.gallery_published_at, event.plan.retention_months)
+    return add_months(event.gallery_first_published_at, event.plan.retention_months)
 
 
 def can_view_gallery(user, event):
@@ -142,11 +144,28 @@ def manage(request, slug):
             media.save(update_fields=["hidden"])
             if request.headers.get("HX-Request"):
                 return render(request, "gallery/_manage_tile.html", {"m": media, "event": event, "url": media_url(media, "thumb")})
+        elif action == "delete":
+            # Suppression définitive (photo ratée, personne qui demande à être
+            # retirée) : la ligne et ses fichiers, qui libèrent l'espace.
+            media = get_object_or_404(Media, pk=request.POST.get("media"), album__event=event)
+            media.delete()
+            if request.headers.get("HX-Request"):
+                return HttpResponse("")
+            messages.success(request, "Photo supprimée définitivement.")
         elif action == "publish" and not event.gallery_published:
-            event.gallery_published_at = timezone.now()
-            event.save(update_fields=["gallery_published_at"])
-            notify_gallery_published(request, event)
-            messages.success(request, "Galerie publiée. Les invités ont été prévenus par SMS.")
+            now = timezone.now()
+            # Verrou conditionnel : deux clics simultanés ne préviennent pas
+            # deux fois les invités.
+            first = Event.objects.filter(pk=event.pk, gallery_first_published_at__isnull=True).update(
+                gallery_first_published_at=now
+            )
+            Event.objects.filter(pk=event.pk).update(gallery_published_at=now)
+            event.refresh_from_db()
+            if first:
+                notify_gallery_published(request, event)
+                messages.success(request, "Galerie publiée. Les invités ont été prévenus par SMS.")
+            else:
+                messages.success(request, "Galerie republiée (les invités avaient déjà été prévenus).")
         elif action == "unpublish":
             event.gallery_published_at = None
             event.save(update_fields=["gallery_published_at"])
@@ -165,13 +184,26 @@ def manage(request, slug):
 
 @login_required
 def download_zip(request, slug):
+    """Archive de toute la galerie. Chaque fichier est recopié par morceaux
+    dans un fichier temporaire sur disque (jamais entièrement en mémoire),
+    avec des noms nettoyés : pas de « ../ » ni de caractère dangereux venant
+    d'un titre d'album ou d'un nom de fichier. En production, à passer dans
+    une tâche Celery pour les très grosses galeries."""
     event = get_event_for_role(request.user, slug, MANAGE)
-    tmp = tempfile.SpooledTemporaryFile(max_size=50 * 1024**2)
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as zf:
-        for album in event.albums.all():
+    tmp = tempfile.TemporaryFile()
+    used = set()
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
+        for a, album in enumerate(event.albums.all(), start=1):
+            folder = slugify(album.title)[:60] or f"album-{a}"
             for i, m in enumerate(album.media.all(), start=1):
-                with m.original.open("rb") as fh:
-                    zf.writestr(f"{album.title}/{i:04d}-{m.original_name}", fh.read())
+                ext = m.original.name.rsplit(".", 1)[-1].lower() if "." in m.original.name else "bin"
+                stem = slugify(m.original_name.rsplit(".", 1)[0])[:60] or m.kind
+                name = f"{folder}/{i:04d}-{stem}.{ext}"
+                while name in used:
+                    name = f"{folder}/{i:04d}-{stem}-{len(used)}.{ext}"
+                used.add(name)
+                with m.original.open("rb") as src, zf.open(name, "w", force_zip64=True) as dst:
+                    shutil.copyfileobj(src, dst, 1024 * 1024)
     tmp.seek(0)
     return FileResponse(tmp, as_attachment=True, filename=f"galerie-{event.slug}.zip")
 
