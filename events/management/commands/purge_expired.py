@@ -1,6 +1,7 @@
 """Fin de conservation : supprime les médias des galeries expirées,
-anonymise les invités et efface les vieux codes à usage unique (avec leur
-adresse IP), conformément à la déclaration ARTCI.
+anonymise les invités, efface les vieux codes à usage unique (avec leur
+adresse IP) et anonymise les comptes inactifs, conformément à la
+déclaration ARTCI.
 
 À lancer une fois par jour :
     python manage.py purge_expired [--dry-run]
@@ -13,6 +14,7 @@ from django.db.models import CharField, Value
 from django.db.models.functions import Cast, Concat
 from django.utils import timezone
 
+from accounts.deletion import anonymize_user, inactive_users
 from accounts.models import PhoneCode
 from events.models import Event
 from gallery.models import Media
@@ -58,3 +60,10 @@ class Command(BaseCommand):
         if not dry_run:
             old_codes.delete()
         self.stdout.write(f"{n} code(s) de plus de {CODES_RETENTION_DAYS} jours supprimé(s).")
+
+        # Comptes inactifs (ACCOUNT_INACTIVE_MONTHS, désactivé si 0).
+        users = list(inactive_users(now))
+        if not dry_run:
+            for user in users:
+                anonymize_user(user)
+        self.stdout.write(f"{len(users)} compte(s) inactif(s) anonymisé(s).")

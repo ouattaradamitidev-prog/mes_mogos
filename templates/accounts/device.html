@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Nouvel appareil · {{ PLATFORM_NAME }}{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>Nouvel appareil</h1>
+  <p class="muted">Vous vous connectez depuis un appareil que nous ne connaissons pas. Pour protéger votre compte, saisissez le code à 6 chiffres envoyé à <strong>{{ email }}</strong>.</p>
+  <form method="post" class="form">{% csrf_token %}
+    {{ form.as_div }}
+    <button class="btn btn-primary btn-block">Valider</button>
+  </form>
+  <form method="post" action="{% url 'accounts:device_resend' %}" class="center">{% csrf_token %}
+    <button class="linklike">Renvoyer le code</button>
+  </form>
+  <p class="small muted center">Cet appareil sera reconnu pendant un an. Plus accès à cette adresse e-mail ? Contactez l'équipe {{ PLATFORM_NAME }}.</p>
+</div>
+{% endblock %}

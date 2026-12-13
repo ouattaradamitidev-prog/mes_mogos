@@ -22,7 +22,6 @@
 <p class="muted">Vous n'organisez encore aucun événement.</p>
 {% endif %}
 
-<p class="small muted account-links"><a href="{% url 'accounts:phone_change' %}">Changer mon numéro de téléphone</a> · <a href="{% url 'accounts:email' %}">Mon adresse e-mail</a></p>
 
 {% if invitations %}
 <h2>Mes invitations</h2>
@@ -32,4 +31,5 @@
   {% endfor %}
 </ul>
 {% endif %}
+{% include "accounts/_account_links.html" with hide_email_hint=True %}
 {% endblock %}

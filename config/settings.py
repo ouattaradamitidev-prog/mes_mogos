@@ -145,6 +145,10 @@ OTP_MAX_PER_IP_DAY = int(env("OTP_MAX_PER_IP_DAY", "100"))
 SMS_CODES_DAILY_MAX = int(env("SMS_CODES_DAILY_MAX", "3000"))
 # Codes faux tolérés par numéro en 24 heures avant blocage.
 OTP_MAX_FAILURES_PER_DAY = int(env("OTP_MAX_FAILURES_PER_DAY", "10"))
+# Comptes sans connexion depuis ce nombre de mois et sans événement en cours :
+# anonymisés par purge_expired. 0 = désactivé. Durée à fixer avec la
+# déclaration ARTCI.
+ACCOUNT_INACTIVE_MONTHS = int(env("ACCOUNT_INACTIVE_MONTHS", "0"))
 # Nombre de proxys de confiance devant Django (nginx = 1) : sert à lire la
 # vraie adresse IP dans X-Forwarded-For. 0 = utiliser REMOTE_ADDR.
 TRUSTED_PROXY_COUNT = int(env("TRUSTED_PROXY_COUNT", "0"))

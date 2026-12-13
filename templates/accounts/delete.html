@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Supprimer mon compte · {{ PLATFORM_NAME }}{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>Supprimer mon compte</h1>
+  {% if events %}
+  <p class="msg msg-warning">Vous organisez encore {{ events|length }} événement{{ events|length|pluralize }}. Supprimez-le{{ events|length|pluralize }} depuis ses réglages, ou attendez la fin de la durée de conservation, avant de supprimer votre compte.</p>
+  <ul class="list">
+    {% for e in events %}<li><a href="{% url 'events:settings' e.slug %}">{{ e.title }}</a></li>{% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">Votre nom, votre numéro, votre adresse e-mail, vos inscriptions aux événements à venir et vos cartons seront supprimés. Les organisateurs ne vous verront plus dans leurs listes. Cette action est définitive.</p>
+  <form method="post" class="form">{% csrf_token %}
+    {{ form.as_div }}
+    <button class="btn btn-danger btn-block">Supprimer définitivement mon compte</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

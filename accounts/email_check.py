@@ -18,7 +18,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import limits
+from . import devices, limits
 from .forms import CodeForm
 from .models import PhoneCode
 
@@ -91,7 +91,8 @@ def email_verify(request):
         user.save(update_fields=["email", "email_verified_at"])
         request.session.pop(PENDING_KEY, None)
         messages.success(request, "Adresse e-mail confirmée. Elle vous permettra de récupérer votre compte si besoin.")
-        return redirect(settings.LOGIN_REDIRECT_URL)
+        # Cet appareil a servi à confirmer l'adresse : il devient de confiance.
+        return devices.trust(request, redirect(settings.LOGIN_REDIRECT_URL), user)
     if code_form.is_valid():
         code_form.add_error("code", limits.wrong_code_message(user.phone))
     return render(

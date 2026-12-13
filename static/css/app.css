@@ -186,7 +186,8 @@ input[type=range] { width: 100%; accent-color: var(--tomato); }
 .form .form-section-title { font-size: 1.15rem; margin-bottom: .25rem; }
 .form .form-section > p.small { margin-bottom: 1rem; }
 .form .terms label { display: flex; gap: .6rem; align-items: flex-start; text-transform: none; font-family: "Playfair"; font-variation-settings: "wght" 400, "wdth" 100, "opsz" 20; font-size: 1rem; }
-.account-links { margin-top: 2rem; }
+.account-links { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid rgba(0,0,0,.12); }
+.account-links h2 { font-size: 1.1rem; }
 .form .terms label input { margin-top: .25rem; flex: none; }
 .form .terms.required label > span::after { content: " *"; color: var(--err); }
 .form .terms.required > label::after { content: none; }

@@ -16,5 +16,5 @@
 {% else %}
 <p class="muted">Vous n'êtes inscrit(e) à aucun événement pour le moment. Ouvrez le lien d'invitation reçu pour vous inscrire.</p>
 {% endif %}
-<p class="small muted account-links"><a href="{% url 'accounts:phone_change' %}">Changer mon numéro de téléphone</a> · <a href="{% url 'accounts:email' %}">Mon adresse e-mail</a></p>
+{% include "accounts/_account_links.html" %}
 {% endblock %}

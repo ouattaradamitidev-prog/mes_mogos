@@ -54,6 +54,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     # Renseigné quand l'utilisateur a saisi le code reçu à cette adresse.
     # Seule une adresse confirmée permet de récupérer le compte.
     email_verified_at = models.DateTimeField("e-mail confirmé le", null=True, blank=True)
+    # Augmenté pour fermer toutes les sessions ouvertes du compte (voir
+    # end_other_sessions). Remplace le changement de mot de passe, qui joue ce
+    # rôle dans Django mais n'existe pas ici.
+    session_version = models.PositiveIntegerField(default=0, editable=False)
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
     date_joined = models.DateTimeField(default=timezone.now)
@@ -68,6 +72,28 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self):
         return self.name or self.phone
+
+    def _get_session_auth_hash(self, secret=None):
+        """Empreinte vérifiée par Django à chaque requête : une session dont
+        l'empreinte ne correspond plus est fermée. Elle dépend du mot de passe
+        (comme dans Django) et de session_version."""
+        if not self.session_version:
+            return super()._get_session_auth_hash(secret)  # sessions existantes inchangées
+        from django.utils.crypto import salted_hmac
+
+        return salted_hmac(
+            "accounts.User.session_auth_hash", f"{self.password}:{self.session_version}", secret=secret, algorithm="sha256"
+        ).hexdigest()
+
+    def end_other_sessions(self, request=None):
+        """Ferme toutes les sessions du compte, sur tous les appareils. Si
+        `request` est donnée, la session en cours reste ouverte."""
+        User.objects.filter(pk=self.pk).update(session_version=models.F("session_version") + 1)
+        self.refresh_from_db(fields=["session_version"])
+        if request is not None and request.user.is_authenticated and request.user.pk == self.pk:
+            from django.contrib.auth import update_session_auth_hash
+
+            update_session_auth_hash(request, self)
 
     @property
     def email_verified(self):
@@ -90,6 +116,7 @@ class PhoneCode(models.Model):
         PHONE_CHANGE = "changement", "Changement de numéro (SMS au nouveau numéro)"
         RECOVERY = "recuperation", "Récupération du compte (e-mail)"
         EMAIL_VERIFY = "email", "Confirmation de l'adresse e-mail"
+        DEVICE = "appareil", "Connexion depuis un nouvel appareil (e-mail)"
 
     phone = models.CharField(max_length=20, db_index=True)
     purpose = models.CharField("usage", max_length=20, choices=Purpose.choices, default=Purpose.LOGIN)

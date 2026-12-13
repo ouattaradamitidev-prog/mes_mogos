@@ -21,7 +21,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from . import limits
+from . import devices, limits
 from .forms import CodeForm, PhoneChangeForm, PhoneForm
 from .models import PhoneCode, User
 from .sms import send_sms
@@ -146,10 +146,12 @@ def recovery_confirm(request):
                 messages.error(request, "Ce numéro vient d'être utilisé par un autre compte.")
                 return redirect("accounts:recovery_phone")
             request.session.pop(SESSION_KEY, None)
+            # Un voleur resté connecté sur l'ancien téléphone est déconnecté.
+            user.end_other_sessions()
             login(request, user, backend="django.contrib.auth.backends.ModelBackend")
             _notify_change(user, old_phone)
             messages.success(request, "Compte récupéré. Utilisez désormais votre nouveau numéro pour vous connecter.")
-            return redirect(settings.LOGIN_REDIRECT_URL)
+            return devices.trust(request, redirect(settings.LOGIN_REDIRECT_URL), user)
         form.add_error("code", limits.wrong_code_message(new_phone))
     return _page(request, "confirm", form, resend=True, phone=new_phone)
 

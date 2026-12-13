@@ -9,7 +9,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from . import limits
+from . import devices, limits
 from .forms import CodeForm, CurrentPhoneForm, PhoneChangeForm, PhoneForm
 from .models import PhoneCode, User
 from .sms import send_sms
@@ -77,6 +77,10 @@ def verify_code(request):
             nxt = _safe_next(request, reverse(settings.LOGIN_REDIRECT_URL))
             for key in ("login_phone", "login_next", "pending_name"):
                 request.session.pop(key, None)
+            if devices.needs_check(request, user):
+                # Appareil inconnu et e-mail confirmé : second code par e-mail
+                # (protège contre une puce réattribuée).
+                return devices.start_check(request, user, nxt)
             login(request, user, backend="django.contrib.auth.backends.ModelBackend")
             return redirect(nxt)
         form.add_error("code", limits.wrong_code_message(phone))
@@ -96,6 +100,17 @@ def resend_code(request):
 def logout_view(request):
     logout(request)
     return redirect(settings.LOGOUT_REDIRECT_URL)
+
+
+@login_required
+@require_POST
+def logout_everywhere(request):
+    """Déconnecte tous les autres appareils (téléphone perdu ou prêté) et
+    oublie les appareils de confiance. Cet appareil reste connecté."""
+    request.user.end_other_sessions(request)
+    messages.success(request, "Vos autres appareils ont été déconnectés.")
+    response = redirect(settings.LOGIN_REDIRECT_URL)
+    return devices.trust(request, response, request.user) if request.user.email_verified else response
 
 
 # --- Changement de numéro --------------------------------------------------
@@ -166,13 +181,16 @@ def phone_change_verify(request):
             if apply_phone_change(request.user, new_phone):
                 for key in (PHONE_CHANGE_KEY, CURRENT_OK_KEY):
                     request.session.pop(key, None)
+                # Les autres appareils connectés sont déconnectés ; celui-ci reste.
+                request.user.end_other_sessions(request)
+                response = redirect(settings.LOGIN_REDIRECT_URL)
                 send_sms(
                     old_phone,
                     f"{settings.PLATFORM_NAME} : le numéro de votre compte a été remplacé. "
                     "Si vous n'êtes pas à l'origine de ce changement, contactez le support.",
                 )
                 messages.success(request, "Votre numéro a été changé. Utilisez désormais le nouveau pour vous connecter.")
-                return redirect(settings.LOGIN_REDIRECT_URL)
+                return devices.trust(request, response, request.user) if request.user.email_verified else response
             request.session.pop(PHONE_CHANGE_KEY, None)
             messages.error(request, "Ce numéro vient d'être utilisé par un autre compte.")
             return redirect("accounts:phone_change")

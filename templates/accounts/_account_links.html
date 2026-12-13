@@ -1,0 +1,14 @@
+<section class="account-links">
+  <h2>Mon compte</h2>
+  {% if not user.email_verified and not hide_email_hint %}
+  <p class="small">Ajoutez et confirmez une adresse e-mail : si vous perdez votre numéro, elle vous permettra de récupérer votre compte vous-même. <a href="{% url 'accounts:email' %}">Ajouter mon adresse e-mail</a></p>
+  {% endif %}
+  <p class="small muted">
+    <a href="{% url 'accounts:phone_change' %}">Changer mon numéro de téléphone</a> ·
+    <a href="{% url 'accounts:email' %}">Mon adresse e-mail</a> ·
+    <a href="{% url 'accounts:delete' %}">Supprimer mon compte</a>
+  </p>
+  <form method="post" action="{% url 'accounts:logout_everywhere' %}">{% csrf_token %}
+    <button class="linklike small">Déconnecter mes autres appareils</button>
+  </form>
+</section>
