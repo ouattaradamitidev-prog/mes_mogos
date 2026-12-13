@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Mon adresse e-mail · {{ PLATFORM_NAME }}{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>Mon adresse e-mail</h1>
+  {% if user.email_verified and not pending %}
+  <p class="muted">Adresse confirmée : <strong>{{ user.email }}</strong>. Elle vous permet de récupérer votre compte si vous perdez l'accès à votre numéro.</p>
+  {% else %}
+  <p class="muted">Confirmez votre adresse : c'est elle qui vous permettra de récupérer votre compte si vous perdez l'accès à votre numéro de téléphone.</p>
+  {% endif %}
+
+  {% if pending %}
+  <p>Saisissez le code à 6 chiffres envoyé à <strong>{{ pending }}</strong>. Pensez à regarder dans les courriers indésirables.</p>
+  <form method="post" action="{% url 'accounts:email_verify' %}" class="form">{% csrf_token %}
+    {{ code_form.as_div }}
+    <button class="btn btn-primary btn-block">Confirmer mon adresse</button>
+  </form>
+  <form method="post" action="{% url 'accounts:email_resend' %}" class="center">{% csrf_token %}
+    <button class="linklike">Renvoyer le code</button>
+  </form>
+  <h2>Ce n'est pas la bonne adresse ?</h2>
+  {% endif %}
+
+  <form method="post" class="form">{% csrf_token %}
+    {{ form.as_div }}
+    <button class="btn {% if not pending %}btn-primary{% endif %} btn-block">{% if pending %}Envoyer le code à cette adresse{% elif user.email_verified %}Changer d'adresse{% else %}Recevoir le code{% endif %}</button>
+  </form>
+</div>
+{% endblock %}

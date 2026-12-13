@@ -51,6 +51,9 @@ class User(AbstractBaseUser, PermissionsMixin):
         "entreprise ou organisation", max_length=150, blank=True, help_text="Pour les organisateurs professionnels."
     )
     terms_accepted_at = models.DateTimeField("conditions acceptées le", null=True, blank=True)
+    # Renseigné quand l'utilisateur a saisi le code reçu à cette adresse.
+    # Seule une adresse confirmée permet de récupérer le compte.
+    email_verified_at = models.DateTimeField("e-mail confirmé le", null=True, blank=True)
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
     date_joined = models.DateTimeField(default=timezone.now)
@@ -67,6 +70,10 @@ class User(AbstractBaseUser, PermissionsMixin):
         return self.name or self.phone
 
     @property
+    def email_verified(self):
+        return bool(self.email and self.email_verified_at)
+
+    @property
     def organizer_profile_complete(self):
         from .validators import is_full_name
 
@@ -74,9 +81,18 @@ class User(AbstractBaseUser, PermissionsMixin):
 
 
 class PhoneCode(models.Model):
-    """Code de connexion envoyé par SMS. Le code est stocké haché."""
+    """Code à usage unique, stocké haché. Il est rattaché à un numéro et à un
+    usage : un code de connexion ne peut pas servir à récupérer un compte,
+    et inversement."""
+
+    class Purpose(models.TextChoices):
+        LOGIN = "connexion", "Connexion (SMS)"
+        PHONE_CHANGE = "changement", "Changement de numéro (SMS au nouveau numéro)"
+        RECOVERY = "recuperation", "Récupération du compte (e-mail)"
+        EMAIL_VERIFY = "email", "Confirmation de l'adresse e-mail"
 
     phone = models.CharField(max_length=20, db_index=True)
+    purpose = models.CharField("usage", max_length=20, choices=Purpose.choices, default=Purpose.LOGIN)
     code_hash = models.CharField(max_length=128)
     created_at = models.DateTimeField(default=timezone.now)
     attempts = models.PositiveSmallIntegerField(default=0)
@@ -86,20 +102,26 @@ class PhoneCode(models.Model):
         ordering = ["-created_at"]
 
     @classmethod
-    def issue(cls, phone):
+    def issue(cls, phone, purpose=Purpose.LOGIN):
         code = f"{secrets.randbelow(1_000_000):06d}"
-        cls.objects.filter(phone=phone, used=False).update(used=True)
-        cls.objects.create(phone=phone, code_hash=make_password(code))
+        cls.objects.filter(phone=phone, purpose=purpose, used=False).update(used=True)
+        cls.objects.create(phone=phone, purpose=purpose, code_hash=make_password(code))
         return code
 
     @classmethod
-    def last_sent_at(cls, phone):
-        last = cls.objects.filter(phone=phone).first()
+    def last_sent_at(cls, phone, purpose=Purpose.LOGIN):
+        last = cls.objects.filter(phone=phone, purpose=purpose).first()
         return last.created_at if last else None
 
     @classmethod
-    def verify(cls, phone, code):
-        entry = cls.objects.filter(phone=phone, used=False).first()
+    def can_send(cls, phone, purpose=Purpose.LOGIN):
+        """Faux si le dernier code de cet usage a moins de OTP_RESEND_SECONDS."""
+        last = cls.last_sent_at(phone, purpose)
+        return not last or last <= timezone.now() - timedelta(seconds=settings.OTP_RESEND_SECONDS)
+
+    @classmethod
+    def verify(cls, phone, code, purpose=Purpose.LOGIN):
+        entry = cls.objects.filter(phone=phone, purpose=purpose, used=False).first()
         if not entry:
             return False
         if entry.created_at < timezone.now() - timedelta(seconds=settings.OTP_TTL_SECONDS):

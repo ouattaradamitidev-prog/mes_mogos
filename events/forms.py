@@ -114,9 +114,16 @@ class EventCreateForm(forms.ModelForm):
     def save_profile(self):
         user, data, changed = self.user, self.cleaned_data, []
         for field, key in [("name", "organizer_name"), ("email", "organizer_email"), ("company", "company")]:
-            if key in data and getattr(user, field) != data[key]:
-                setattr(user, field, data[key].strip())
+            value = data[key].strip() if key in data else None
+            if field == "email" and value is not None:
+                value = value.lower()
+            if value is not None and getattr(user, field) != value:
+                setattr(user, field, value)
                 changed.append(field)
+        if "email" in changed and user.email_verified_at:
+            # Nouvelle adresse : elle devra être confirmée à son tour.
+            user.email_verified_at = None
+            changed.append("email_verified_at")
         if data.get("accept_terms") and user.terms_accepted_at is None:
             user.terms_accepted_at = timezone.now()
             changed.append("terms_accepted_at")

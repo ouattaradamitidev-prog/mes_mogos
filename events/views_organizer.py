@@ -8,9 +8,12 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Q, Sum
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils.html import format_html
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from accounts.email_check import send_email_code
 from accounts.phone import normalize_phone
 
 from . import cards
@@ -52,6 +55,16 @@ def event_create(request):
             form.save_profile()
             event = create_event(request.user, form.event_data())
         messages.success(request, "Événement créé. Vérifiez les cérémonies proposées, puis partagez le lien.")
+        user = request.user
+        if user.email and not user.email_verified and send_email_code(request, user, user.email):
+            messages.info(
+                request,
+                format_html(
+                    'Un code a été envoyé à {} : <a href="{}">confirmez votre adresse e-mail</a>.',
+                    user.email,
+                    reverse("accounts:email"),
+                ),
+            )
         return redirect("events:ceremonies", event.slug)
     return render(request, "events/event_create.html", {"form": form})
 

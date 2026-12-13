@@ -8,7 +8,7 @@
     <button class="btn btn-primary btn-block">Valider</button>
   </form>
   <form method="post" action="{% url 'accounts:resend' %}" class="center">{% csrf_token %}
-    <button class="linklike">Renvoyer le code</button> · <a href="{% url 'accounts:login' %}">Changer de numéro</a>
+    <button class="linklike">Renvoyer le code</button> · <a href="{% url 'accounts:login' %}">Changer de numéro</a> · <a href="{% url 'accounts:recovery' %}">Plus accès à ce numéro ?</a>
   </form>
 </div>
 {% endblock %}

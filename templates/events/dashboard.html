@@ -4,6 +4,9 @@
   <h1>Mes événements</h1>
   <a class="btn btn-primary" href="{% url 'events:create' %}">+ Nouvel événement</a>
 </div>
+{% if not user.email_verified %}
+<p class="msg msg-warning">Confirmez votre adresse e-mail : sans elle, vous ne pourrez pas récupérer votre compte si vous perdez votre numéro. <a href="{% url 'accounts:email' %}">Confirmer mon adresse</a></p>
+{% endif %}
 {% if rows %}
 <div class="grid">
   {% for event, roles in rows %}
@@ -19,7 +22,7 @@
 <p class="muted">Vous n'organisez encore aucun événement.</p>
 {% endif %}
 
-<p class="small muted account-links"><a href="{% url 'accounts:phone_change' %}">Changer mon numéro de téléphone</a></p>
+<p class="small muted account-links"><a href="{% url 'accounts:phone_change' %}">Changer mon numéro de téléphone</a> · <a href="{% url 'accounts:email' %}">Mon adresse e-mail</a></p>
 
 {% if invitations %}
 <h2>Mes invitations</h2>

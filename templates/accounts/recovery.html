@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Récupérer mon compte · {{ PLATFORM_NAME }}{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>{% if step == "start" or step == "code" %}Récupérer mon compte{% else %}Mon nouveau numéro{% endif %}</h1>
+
+  {% if step == "start" %}
+  <p class="muted">Vous n'avez plus accès à votre numéro de téléphone ? Si une adresse e-mail confirmée est enregistrée sur votre compte, nous y enverrons un code pour le rattacher à un nouveau numéro.</p>
+  {% elif step == "code" %}
+  <p class="muted">Si un compte avec ce numéro a une adresse e-mail confirmée, un code à 6 chiffres vient d'y être envoyé. Pensez à regarder dans les courriers indésirables.</p>
+  {% elif step == "phone" %}
+  <p class="muted">Adresse e-mail vérifiée. Saisissez le numéro que vous utiliserez désormais : il recevra un code par SMS.</p>
+  {% else %}
+  <p class="muted">Saisissez le code à 6 chiffres envoyé par SMS au <strong>{{ phone }}</strong>.</p>
+  {% endif %}
+
+  <form method="post" class="form">{% csrf_token %}
+    {{ form.as_div }}
+    <button class="btn btn-primary btn-block">
+      {% if step == "start" %}Recevoir un code par e-mail{% elif step == "code" %}Valider{% elif step == "phone" %}Recevoir le code par SMS{% else %}Récupérer mon compte{% endif %}
+    </button>
+  </form>
+
+  {% if resend %}
+  <form method="post" action="{% url 'accounts:recovery_resend' %}" class="center">{% csrf_token %}
+    <button class="linklike">Renvoyer le code</button>
+    {% if step == "code" %} · <a href="{% url 'accounts:recovery' %}">Saisir un autre numéro</a>{% else %} · <a href="{% url 'accounts:recovery_phone' %}">Saisir un autre numéro</a>{% endif %}
+  </form>
+  {% endif %}
+
+  {% if step == "start" or step == "code" %}
+  <p class="small muted center">Pas d'adresse e-mail confirmée sur votre compte ? Contactez l'équipe {{ PLATFORM_NAME }} : nous vérifierons votre identité avant de changer votre numéro.</p>
+  {% endif %}
+</div>
+{% endblock %}

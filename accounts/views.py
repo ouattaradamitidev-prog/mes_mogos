@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login, logout
@@ -23,14 +21,14 @@ def _safe_next(request, default):
     return default
 
 
-def issue_code(phone, purpose="votre code"):
-    """Envoie un code, sauf si le dernier a moins de OTP_RESEND_SECONDS.
-    Renvoie False si l'envoi est refusé pour cause de délai."""
-    last = PhoneCode.last_sent_at(phone)
-    if last and last > timezone.now() - timedelta(seconds=settings.OTP_RESEND_SECONDS):
+def issue_code(phone, label="votre code", purpose=PhoneCode.Purpose.LOGIN):
+    """Envoie un code par SMS, sauf si le dernier code de cet usage a moins
+    de OTP_RESEND_SECONDS. Renvoie False si l'envoi est refusé pour cause
+    de délai."""
+    if not PhoneCode.can_send(phone, purpose):
         return False
-    code = PhoneCode.issue(phone)
-    send_sms(phone, f"{settings.PLATFORM_NAME} : {purpose} est {code}. Il expire dans 10 minutes.")
+    code = PhoneCode.issue(phone, purpose)
+    send_sms(phone, f"{settings.PLATFORM_NAME} : {label} est {code}. Il expire dans 10 minutes.")
     return True
 
 
@@ -116,7 +114,7 @@ def phone_change(request):
     if request.method == "POST" and form.is_valid():
         phone = form.cleaned_data["phone"]
         request.session[PHONE_CHANGE_KEY] = phone
-        if not issue_code(phone, "votre code de changement de numéro"):
+        if not issue_code(phone, "votre code de changement de numéro", PhoneCode.Purpose.PHONE_CHANGE):
             messages.info(request, "Un code vient déjà d'être envoyé à ce numéro. Patientez une minute avant d'en redemander un.")
         return redirect("accounts:phone_change_verify")
     return render(request, "accounts/phone_change.html", {"form": form})
@@ -150,7 +148,7 @@ def phone_change_verify(request):
         return redirect("accounts:phone_change")
     form = CodeForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        if PhoneCode.verify(new_phone, form.cleaned_data["code"]):
+        if PhoneCode.verify(new_phone, form.cleaned_data["code"], PhoneCode.Purpose.PHONE_CHANGE):
             old_phone = request.user.phone
             if apply_phone_change(request.user, new_phone):
                 for key in (PHONE_CHANGE_KEY, CURRENT_OK_KEY):
@@ -175,7 +173,7 @@ def phone_change_resend(request):
     new_phone = request.session.get(PHONE_CHANGE_KEY)
     if not new_phone:
         return redirect("accounts:phone_change")
-    if issue_code(new_phone, "votre code de changement de numéro"):
+    if issue_code(new_phone, "votre code de changement de numéro", PhoneCode.Purpose.PHONE_CHANGE):
         messages.success(request, "Nouveau code envoyé.")
     else:
         messages.info(request, "Patientez une minute avant de demander un nouveau code.")

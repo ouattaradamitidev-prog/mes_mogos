@@ -133,6 +133,17 @@ OTP_TTL_SECONDS = 600
 OTP_MAX_ATTEMPTS = 5
 OTP_RESEND_SECONDS = 60
 
+# E-mails (récupération du compte, notifications). En local, ils s'affichent
+# dans le terminal. En production : un serveur SMTP (fournisseur à choisir),
+# configuré par les variables EMAIL_*.
+EMAIL_BACKEND = env("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+EMAIL_HOST = env("EMAIL_HOST", "localhost")
+EMAIL_PORT = int(env("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", f"{PLATFORM_NAME} <no-reply@{PLATFORM_DOMAIN}>")
+
 # Paiement : agrégateur ivoirien (CinetPay, PayDunya, Hub2). "fake" valide le
 # paiement immédiatement, pour le développement uniquement.
 PAYMENT_BACKEND = env("PAYMENT_BACKEND", "fake")
