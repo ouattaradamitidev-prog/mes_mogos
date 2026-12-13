@@ -98,7 +98,11 @@ class PlanFeaturesTests(TestCase):
     def test_late_payment_for_lower_plan_does_not_downgrade(self):
         event = make_event(self.owner, plan="decouverte")
         essentiel, premium = Plan.objects.get(code="essentiel"), Plan.objects.get(code="premium")
-        cheap = Payment.objects.create(event=event, plan=essentiel, payer=self.owner, amount=15000)
+        # Ancien paiement remplacé (annulé par le parcours de paiement), mais
+        # réglé quand même chez l'agrégateur après le nouveau.
+        cheap = Payment.objects.create(
+            event=event, plan=essentiel, payer=self.owner, amount=15000, status=Payment.Status.CANCELLED
+        )
         rich = Payment.objects.create(event=event, plan=premium, payer=self.owner, amount=35000)
         rich.mark_paid()
         with self.assertLogs("mesmogos", "ERROR"):

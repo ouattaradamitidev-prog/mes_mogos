@@ -7,7 +7,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core import signing
-from django.db.models import Sum
+from django.db.models import Count, Sum
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -85,7 +85,7 @@ def upload(request, slug):
     if not event.albums.exists():
         for i, c in enumerate(event.ceremonies.all()):
             Album.objects.create(event=event, ceremony=c, title=c.name, order=i)
-    albums = event.albums.all()
+    albums = event.albums.annotate(n_media=Count("media"))  # une requête pour tous les albums
     limit = event.plan.storage_gb * 1024**3
     return render(
         request,

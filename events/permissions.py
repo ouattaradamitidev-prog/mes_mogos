@@ -31,6 +31,22 @@ def roles_for(user, event):
     return roles
 
 
+def roles_by_event(user, events):
+    """Rôles de l'utilisateur pour plusieurs événements, en une requête
+    (même résultat que roles_for appelé sur chacun)."""
+    events = list(events)
+    roles = {e.pk: set() for e in events}
+    if not user.is_authenticated:
+        return roles
+    links = EventMember.objects.filter(user=user, event__in=[e.pk for e in events]).values_list("event_id", "role")
+    for event_id, role in links:
+        roles[event_id].add(role)
+    for e in events:
+        if e.owner_id == user.id:
+            roles[e.pk].add(OWNER)
+    return roles
+
+
 def get_event_for_role(user, slug, allowed):
     event = get_object_or_404(Event.objects.select_related("plan", "owner"), slug=slug)
     if user.is_authenticated and user.is_superuser:

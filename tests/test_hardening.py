@@ -264,3 +264,76 @@ class ContentSecurityPolicyTests(TestCase):
         from gallery.views import MEDIA_CSP
 
         self.assertIn("sandbox", MEDIA_CSP)
+
+
+class QueryCountTests(TestCase):
+    def test_dashboard_queries_do_not_grow_with_events(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        owner = make_user("0700000001", "Awa Koné")
+        self.client.force_login(owner)
+
+        def count():
+            with CaptureQueriesContext(connection) as q:
+                self.assertEqual(self.client.get(reverse("events:dashboard")).status_code, 200)
+            return len(q)
+
+        make_event(owner, title="Fête 1")
+        few = count()
+        for i in range(2, 9):
+            make_event(owner, title=f"Fête {i}")
+        self.assertEqual(count(), few)
+
+    def test_album_counts_in_one_query(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from gallery.models import Album
+
+        owner = make_user("0700000001", "Awa Koné")
+        event = make_event(owner, plan="premium")
+        self.client.force_login(owner)
+        url = reverse("gallery:upload", args=[event.slug])
+        self.client.get(url)  # crée les albums par cérémonie
+        with CaptureQueriesContext(connection) as q:
+            self.client.get(url)
+        few = len(q)
+        for i in range(5):
+            Album.objects.create(event=event, title=f"Album {i}")
+        with CaptureQueriesContext(connection) as q:
+            self.client.get(url)
+        self.assertEqual(len(q), few)
+
+
+class DatabaseRulesTests(TestCase):
+    def test_one_pending_payment_per_event_is_enforced_by_the_database(self):
+        from django.db import IntegrityError, transaction
+
+        from events.models import Payment, Plan
+
+        owner = make_user("0700000001", "Awa Koné")
+        event = make_event(owner)
+        plan = Plan.objects.get(code="premium")
+        Payment.objects.create(event=event, plan=plan, payer=owner, amount=1000)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Payment.objects.create(event=event, plan=plan, payer=owner, amount=1000)
+        # Un paiement annulé ou payé ne compte pas.
+        Payment.objects.filter(event=event).update(status=Payment.Status.CANCELLED)
+        Payment.objects.create(event=event, plan=plan, payer=owner, amount=1000)
+
+    def test_postgres_connection_settings(self):
+        """Réglages lus quand POSTGRES_DB est défini (production, workflow)."""
+        import importlib
+        import os
+        from unittest.mock import patch
+
+        import config.settings as settings_module
+
+        with patch.dict(os.environ, {"POSTGRES_DB": "x", "DJANGO_DEBUG": "1"}):
+            reloaded = importlib.reload(settings_module)
+            db = reloaded.DATABASES["default"]
+        importlib.reload(settings_module)
+        self.assertEqual(db["CONN_MAX_AGE"], 60)
+        self.assertTrue(db["CONN_HEALTH_CHECKS"])
+        self.assertEqual(db["OPTIONS"]["options"], "-c statement_timeout=30000")

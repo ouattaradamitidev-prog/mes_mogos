@@ -256,7 +256,7 @@ class EventMember(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        unique_together = [("event", "user", "role")]
+        constraints = [models.UniqueConstraint(fields=["event", "user", "role"], name="member_unique_role")]
         verbose_name = "membre"
 
     def __str__(self):
@@ -365,7 +365,7 @@ class Guest(models.Model):
 
     class Meta:
         ordering = ["name"]
-        unique_together = [("event", "phone")]
+        constraints = [models.UniqueConstraint(fields=["event", "phone"], name="guest_unique_phone_per_event")]
         verbose_name = "invité"
 
     def __str__(self):
@@ -399,7 +399,7 @@ class GuestCeremony(models.Model):
     )
 
     class Meta:
-        unique_together = [("guest", "ceremony")]
+        constraints = [models.UniqueConstraint(fields=["guest", "ceremony"], name="guest_ceremony_unique")]
 
 
 class Payment(models.Model):
@@ -426,6 +426,14 @@ class Payment(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            # Un seul paiement en attente par événement, garanti par la base
+            # elle-même (en plus du verrou de la vue pay) : index unique
+            # partiel sous PostgreSQL.
+            models.UniqueConstraint(
+                fields=["event"], condition=models.Q(status="attente"), name="one_pending_payment_per_event"
+            ),
+        ]
         verbose_name = "paiement"
 
     @property

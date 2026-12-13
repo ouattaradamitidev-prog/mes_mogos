@@ -113,6 +113,15 @@ if env("POSTGRES_DB"):
             "PASSWORD": env("POSTGRES_PASSWORD", ""),
             "HOST": env("POSTGRES_HOST", "localhost"),
             "PORT": env("POSTGRES_PORT", "5432"),
+            # Connexion gardée d'une requête à l'autre (une par thread de
+            # gunicorn, 12 au total) au lieu d'être rouverte à chaque page ;
+            # vérifiée avant réutilisation si le serveur l'a coupée.
+            "CONN_MAX_AGE": int(env("DB_CONN_MAX_AGE", "60")),
+            "CONN_HEALTH_CHECKS": True,
+            # Une requête bloquée plus de 30 s est arrêtée au lieu de garder
+            # un thread et ses verrous. 0 = sans limite (migrations, voir
+            # deploy/entrypoint.sh).
+            "OPTIONS": {"options": f"-c statement_timeout={int(env('DB_STATEMENT_TIMEOUT_MS', '30000'))}"},
         }
     }
 else:

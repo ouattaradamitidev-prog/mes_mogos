@@ -5,7 +5,8 @@ from datetime import timedelta
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db import IntegrityError, transaction
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -30,7 +31,7 @@ from .forms import (
     OrganizerGuestForm,
 )
 from .models import Ceremony, Event, EventMember, Guest, GuestCeremony, MemberInvite, Payment, Plan
-from .permissions import MANAGE, OWNER, PAY, PHOTOGRAPHER, SCAN, events_for, get_event_for_role, roles_for
+from .permissions import MANAGE, OWNER, PAY, PHOTOGRAPHER, SCAN, events_for, get_event_for_role, roles_by_event, roles_for
 from .services import absolute, create_event, lock_event
 
 
@@ -44,7 +45,9 @@ def dashboard(request):
     events = events_for(request.user).select_related("plan").annotate(
         n_confirmed=Count("guests", filter=Q(guests__status=Guest.Status.CONFIRMED))
     )
-    rows = [(e, roles_for(request.user, e)) for e in events]
+    events = list(events)
+    roles = roles_by_event(request.user, events)  # une requête, pas une par événement
+    rows = [(e, roles[e.pk]) for e in events]
     invitations = Guest.objects.filter(user=request.user).select_related("event")
     return render(request, "events/dashboard.html", {"rows": rows, "invitations": invitations})
 
@@ -292,40 +295,57 @@ def guest_edit(request, slug, pk=None):
     return render(request, "events/guest_edit.html", {"event": event, "form": form, "guest": guest})
 
 
+def _import_guests(event, text, name_max):
+    """Ajoute les invités collés (« Nom, numéro » par ligne) en une seule
+    transaction : tout ou rien, quelques requêtes au lieu de 6 par ligne.
+    Renvoie (nombre ajouté, messages d'erreur par ligne)."""
+    errors, rows = [], []
+    for n, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            continue
+        name, _, phone = line.rpartition(",")
+        name = name.strip()
+        if len(name) > name_max:
+            # Sans ce contrôle, PostgreSQL refuserait l'enregistrement.
+            errors.append(f"Ligne {n} : nom trop long ({name_max} caractères au plus)")
+            continue
+        try:
+            phone = normalize_phone(phone)
+        except ValidationError as exc:
+            errors.append(f"Ligne {n} : {exc.messages[0]}")
+            continue
+        rows.append((n, name or phone, phone))
+
+    with transaction.atomic():
+        lock_event(event)  # comme les inscriptions : la limite ne peut pas être dépassée à deux
+        known = set(event.guests.values_list("phone", flat=True))
+        cap = event.guest_list_cap()
+        room = None if cap is None else max(cap - len(known), 0)
+        new = []
+        for n, name, phone in rows:
+            if phone in known:
+                errors.append(f"Ligne {n} : numéro déjà dans la liste")
+                continue
+            if room is not None and len(new) >= room:
+                errors.insert(0, f"Liste pleine ({cap} personnes au plus avec la formule {event.plan.name}) : import arrêté à la ligne {n}.")
+                break
+            known.add(phone)
+            new.append(Guest(event=event, name=name, phone=phone, added_by_organizer=True))
+        guests = Guest.objects.bulk_create(new, batch_size=500)
+        ceremonies = list(event.ceremonies.all())
+        GuestCeremony.objects.bulk_create(
+            [GuestCeremony(guest=g, ceremony=c) for g in guests for c in ceremonies], batch_size=1000
+        )
+    return len(guests), errors
+
+
 @login_required
 def guests_bulk(request, slug):
     event = get_event_for_role(request.user, slug, MANAGE)
     form = BulkGuestForm(request.POST or None)
     name_max = Guest._meta.get_field("name").max_length
     if request.method == "POST" and form.is_valid():
-        created, errors = 0, []
-        all_ceremonies = list(event.ceremonies.all())
-        for n, line in enumerate(form.cleaned_data["lines"].splitlines(), start=1):
-            if not line.strip():
-                continue
-            if event.guest_list_full():
-                errors.insert(0, f"Liste pleine ({event.guest_list_cap()} personnes au plus avec la formule {event.plan.name}) : import arrêté à la ligne {n}.")
-                break
-            name, _, phone = line.rpartition(",")
-            name = name.strip()
-            if len(name) > name_max:
-                # Sans ce contrôle, PostgreSQL refuserait l'enregistrement et
-                # l'import s'arrêterait au milieu sur une erreur 500.
-                errors.append(f"Ligne {n} : nom trop long ({name_max} caractères au plus)")
-                continue
-            try:
-                phone = normalize_phone(phone)
-            except Exception:
-                errors.append(f"Ligne {n} : numéro invalide")
-                continue
-            try:
-                guest = Guest.objects.create(event=event, name=name or phone, phone=phone, added_by_organizer=True)
-            except IntegrityError:
-                errors.append(f"Ligne {n} : numéro déjà dans la liste")
-                continue
-            for c in all_ceremonies:
-                GuestCeremony.objects.create(guest=guest, ceremony=c)
-            created += 1
+        created, errors = _import_guests(event, form.cleaned_data["lines"], name_max)
         messages.success(request, f"{created} invité(s) ajouté(s), conviés à toutes les cérémonies. Ajustez-les au besoin.")
         for err in errors[:10]:
             messages.warning(request, err)

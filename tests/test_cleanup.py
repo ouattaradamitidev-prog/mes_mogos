@@ -216,3 +216,44 @@ class UploadRobustnessTests(TestCase):
         archive = zipfile.ZipFile(io.BytesIO(b"".join(resp.streaming_content)))
         self.assertIsNone(archive.testzip())  # sommes de contrôle correctes
         self.assertEqual(sorted(archive.read(n) for n in archive.namelist()), sorted(payloads))
+
+
+@override_settings(SMS_BACKEND="memory")
+class BulkImportTests(TestCase):
+    """Import en masse : une transaction, des insertions groupées."""
+
+    def setUp(self):
+        self.owner = make_user("0700000001", "Awa Koné")
+        self.event = make_event(self.owner, plan="premium")
+        self.client.force_login(self.owner)
+        self.url = reverse("events:guests_bulk", args=[self.event.slug])
+
+    def test_few_queries_whatever_the_size(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        lines = "\n".join(f"Invité {i}, 05{i:08d}" for i in range(300))
+        with CaptureQueriesContext(connection) as q:
+            self.client.post(self.url, {"lines": lines})
+        self.assertEqual(self.event.guests.count(), 300)
+        n_ceremonies = self.event.ceremonies.count()
+        self.assertEqual(GuestCeremony.objects.filter(guest__event=self.event).count(), 300 * n_ceremonies)
+        self.assertLess(len(q), 30)  # au lieu d'environ 6 par ligne
+
+    def test_duplicates_and_precise_phone_message(self):
+        Guest.objects.create(event=self.event, name="Déjà là", phone="+2250500000001")
+        lines = "Déjà là, 05 00 00 00 01\nKoffi, 05 00 00 00 02\nKoffi bis, 0500000002\nFixe, 27 22 44 55 66"
+        resp = self.client.post(self.url, {"lines": lines}, follow=True)
+        self.assertContains(resp, "Ligne 1 : numéro déjà dans la liste")
+        self.assertContains(resp, "Ligne 3 : numéro déjà dans la liste")
+        self.assertContains(resp, "Ligne 4 : Indiquez un numéro de mobile")
+        self.assertEqual(sorted(self.event.guests.values_list("name", flat=True)), ["Déjà là", "Koffi"])
+
+    def test_all_or_nothing(self):
+        from unittest.mock import patch
+
+        lines = "\n".join(f"Invité {i}, 05{i:08d}" for i in range(20))
+        with patch("events.views_organizer.GuestCeremony.objects.bulk_create", side_effect=RuntimeError("panne")):
+            with self.assertRaises(RuntimeError):
+                self.client.post(self.url, {"lines": lines})
+        self.assertEqual(self.event.guests.count(), 0)  # rien d'enregistré à moitié
