@@ -1,18 +1,25 @@
-"""Fin de conservation : supprime les médias des galeries expirées et
-anonymise les invités, conformément à la déclaration ARTCI.
+"""Fin de conservation : supprime les médias des galeries expirées,
+anonymise les invités et efface les vieux codes à usage unique (avec leur
+adresse IP), conformément à la déclaration ARTCI.
 
 À lancer une fois par jour :
     python manage.py purge_expired [--dry-run]
 """
+
+from datetime import timedelta
 
 from django.core.management.base import BaseCommand
 from django.db.models import CharField, Value
 from django.db.models.functions import Cast, Concat
 from django.utils import timezone
 
+from accounts.models import PhoneCode
 from events.models import Event
 from gallery.models import Media
 from gallery.views import gallery_expires_at
+
+
+CODES_RETENTION_DAYS = 7
 
 
 class Command(BaseCommand):
@@ -42,3 +49,12 @@ class Command(BaseCommand):
             event.status = Event.Status.ARCHIVED
             event.save(update_fields=["status"])
         self.stdout.write(self.style.SUCCESS(f"{count} événement(s) expiré(s)."))
+
+        # Codes à usage unique de plus de CODES_RETENTION_DAYS jours : ils ne
+        # servent plus aux limites d'envoi (24 h) et contiennent l'adresse IP
+        # du demandeur, une donnée personnelle à ne pas garder.
+        old_codes = PhoneCode.objects.filter(created_at__lt=now - timedelta(days=CODES_RETENTION_DAYS))
+        n = old_codes.count()
+        if not dry_run:
+            old_codes.delete()
+        self.stdout.write(f"{n} code(s) de plus de {CODES_RETENTION_DAYS} jours supprimé(s).")

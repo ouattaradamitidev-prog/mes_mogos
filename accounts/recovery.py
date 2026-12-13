@@ -21,6 +21,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from . import limits
 from .forms import CodeForm, PhoneChangeForm, PhoneForm
 from .models import PhoneCode, User
 from .sms import send_sms
@@ -59,17 +60,16 @@ def _verified_user(request):
     return User.objects.filter(pk=state["user"], is_active=True, is_staff=False).first()
 
 
-def _send_email_code(phone):
-    """Envoie le code par e-mail si le compte existe et a un e-mail. Sans
-    compte, on fait le même travail de hachage pour que le temps de réponse
-    ne trahisse rien."""
-    if not PhoneCode.can_send(phone, Purpose.RECOVERY):
-        return
+def _send_email_code(request, phone):
+    """Envoie le code par e-mail si le compte existe et a un e-mail confirmé.
+    Sans compte, on fait le même travail de hachage pour que le temps de
+    réponse ne trahisse rien. Les limites d'envoi s'appliquent en silence :
+    un message différent révélerait qu'un compte existe."""
     user = _recoverable_user(phone)
-    if user is None:
+    if user is None or limits.check_send(request, phone, Purpose.RECOVERY) != limits.OK:
         make_password("leurre")
         return
-    code = PhoneCode.issue(phone, Purpose.RECOVERY)
+    code = PhoneCode.issue(phone, Purpose.RECOVERY, ip=limits.client_ip(request))
     send_mail(
         f"{settings.PLATFORM_NAME} : récupération de votre compte",
         f"Bonjour {user.name},\n\n"
@@ -95,7 +95,7 @@ def recovery_start(request):
     if request.method == "POST" and form.is_valid():
         phone = form.cleaned_data["phone"]
         request.session[SESSION_KEY] = {"phone": phone, "email_sent_at": timezone.now().timestamp()}
-        _send_email_code(phone)
+        _send_email_code(request, phone)
         return redirect("accounts:recovery_code")
     return _page(request, "start", form)
 
@@ -122,10 +122,13 @@ def recovery_phone(request):
     form = PhoneChangeForm(request.POST or None, user=user)
     if request.method == "POST" and form.is_valid():
         new_phone = form.cleaned_data["phone"]
-        _save(request, new_phone=new_phone)
-        if not issue_code(new_phone, "votre code de changement de numéro", Purpose.PHONE_CHANGE):
-            messages.info(request, "Un code vient déjà d'être envoyé à ce numéro. Patientez une minute avant d'en redemander un.")
-        return redirect("accounts:recovery_confirm")
+        status = issue_code(request, new_phone, "votre code de changement de numéro", Purpose.PHONE_CHANGE)
+        if status in (limits.OK, limits.TOO_SOON):
+            _save(request, new_phone=new_phone)
+            if status == limits.TOO_SOON:
+                messages.info(request, limits.MESSAGES[status])
+            return redirect("accounts:recovery_confirm")
+        form.add_error("phone", limits.MESSAGES[status])
     return _page(request, "phone", form)
 
 
@@ -147,7 +150,7 @@ def recovery_confirm(request):
             _notify_change(user, old_phone)
             messages.success(request, "Compte récupéré. Utilisez désormais votre nouveau numéro pour vous connecter.")
             return redirect(settings.LOGIN_REDIRECT_URL)
-        form.add_error("code", "Code incorrect ou expiré.")
+        form.add_error("code", limits.wrong_code_message(new_phone))
     return _page(request, "confirm", form, resend=True, phone=new_phone)
 
 
@@ -157,21 +160,21 @@ def recovery_resend(request):
     if request.user.is_authenticated or not state.get("phone"):
         return redirect("accounts:recovery")
     if state.get("new_phone") and _verified_user(request):
-        sent = issue_code(state["new_phone"], "votre code de changement de numéro", Purpose.PHONE_CHANGE)
+        status = issue_code(request, state["new_phone"], "votre code de changement de numéro", Purpose.PHONE_CHANGE)
         target = "accounts:recovery_confirm"
     else:
         # Délai suivi dans la session, pas en base : le message ne doit pas
         # dépendre de l'existence d'un compte pour ce numéro.
         now = timezone.now().timestamp()
-        sent = now - state.get("email_sent_at", 0) >= settings.OTP_RESEND_SECONDS
-        if sent:
+        status = limits.OK if now - state.get("email_sent_at", 0) >= settings.OTP_RESEND_SECONDS else limits.TOO_SOON
+        if status == limits.OK:
             _save(request, email_sent_at=now)
-            _send_email_code(state["phone"])
+            _send_email_code(request, state["phone"])
         target = "accounts:recovery_code"
-    if sent:
+    if status == limits.OK:
         messages.success(request, "Nouveau code envoyé.")
     else:
-        messages.info(request, "Patientez une minute avant de demander un nouveau code.")
+        messages.info(request, limits.MESSAGES[status])
     return redirect(target)
 
 

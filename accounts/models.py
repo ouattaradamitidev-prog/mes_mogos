@@ -94,19 +94,40 @@ class PhoneCode(models.Model):
     phone = models.CharField(max_length=20, db_index=True)
     purpose = models.CharField("usage", max_length=20, choices=Purpose.choices, default=Purpose.LOGIN)
     code_hash = models.CharField(max_length=128)
-    created_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
     attempts = models.PositiveSmallIntegerField(default=0)
-    used = models.BooleanField(default=False)
+    used = models.BooleanField(default=False)  # saisi avec succès, ou remplacé par un code plus récent
+    verified = models.BooleanField(default=False)  # saisi avec succès
+    # Adresse IP du demandeur : sert aux limites d'envoi (accounts/limits.py).
+    # Supprimée avec le code au bout de quelques jours (purge_expired).
+    ip = models.GenericIPAddressField(null=True, blank=True, db_index=True)
 
     class Meta:
         ordering = ["-created_at"]
 
     @classmethod
-    def issue(cls, phone, purpose=Purpose.LOGIN):
+    def issue(cls, phone, purpose=Purpose.LOGIN, ip=None):
         code = f"{secrets.randbelow(1_000_000):06d}"
         cls.objects.filter(phone=phone, purpose=purpose, used=False).update(used=True)
-        cls.objects.create(phone=phone, purpose=purpose, code_hash=make_password(code))
+        cls.objects.create(phone=phone, purpose=purpose, code_hash=make_password(code), ip=ip)
         return code
+
+    @classmethod
+    def failures_today(cls, phone):
+        """Codes faux saisis pour ce numéro sur les dernières 24 heures, tous
+        usages confondus (un essai réussi n'est pas compté)."""
+        since = timezone.now() - timedelta(days=1)
+        agg = cls.objects.filter(phone=phone, created_at__gte=since).aggregate(
+            tries=models.Sum("attempts"), ok=models.Count("id", filter=models.Q(verified=True))
+        )
+        return (agg["tries"] or 0) - (agg["ok"] or 0)
+
+    @classmethod
+    def locked(cls, phone):
+        """Vrai après OTP_MAX_FAILURES_PER_DAY codes faux en 24 heures : plus
+        aucun code n'est envoyé ni accepté pour ce numéro jusqu'au lendemain.
+        Empêche de deviner un code en en redemandant un chaque minute."""
+        return cls.failures_today(phone) >= settings.OTP_MAX_FAILURES_PER_DAY
 
     @classmethod
     def last_sent_at(cls, phone, purpose=Purpose.LOGIN):
@@ -122,7 +143,7 @@ class PhoneCode(models.Model):
     @classmethod
     def verify(cls, phone, code, purpose=Purpose.LOGIN):
         entry = cls.objects.filter(phone=phone, purpose=purpose, used=False).first()
-        if not entry:
+        if not entry or cls.locked(phone):
             return False
         if entry.created_at < timezone.now() - timedelta(seconds=settings.OTP_TTL_SECONDS):
             return False
@@ -130,8 +151,8 @@ class PhoneCode(models.Model):
             return False
         entry.attempts += 1
         if check_password(code.strip(), entry.code_hash):
-            entry.used = True
-            entry.save(update_fields=["attempts", "used"])
+            entry.used = entry.verified = True
+            entry.save(update_fields=["attempts", "used", "verified"])
             return True
         entry.save(update_fields=["attempts"])
         return False

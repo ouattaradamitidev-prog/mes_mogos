@@ -132,6 +132,22 @@ SMS_BACKEND = env("SMS_BACKEND", "console")
 OTP_TTL_SECONDS = 600
 OTP_MAX_ATTEMPTS = 5
 OTP_RESEND_SECONDS = 60
+# Limites d'envoi des codes (SMS et e-mails), contre les robots qui font
+# envoyer des milliers de SMS facturés. Voir accounts/limits.py.
+OTP_MAX_PER_NUMBER_HOUR = int(env("OTP_MAX_PER_NUMBER_HOUR", "5"))
+OTP_MAX_PER_NUMBER_DAY = int(env("OTP_MAX_PER_NUMBER_DAY", "10"))
+# Par adresse IP. Les opérateurs mobiles partagent souvent une même IP entre
+# beaucoup d'abonnés : ne pas descendre trop bas.
+OTP_MAX_PER_IP_HOUR = int(env("OTP_MAX_PER_IP_HOUR", "30"))
+OTP_MAX_PER_IP_DAY = int(env("OTP_MAX_PER_IP_DAY", "100"))
+# Plafond de codes envoyés par SMS sur toute la plateforme en 24 heures
+# (coupe-circuit budgétaire).
+SMS_CODES_DAILY_MAX = int(env("SMS_CODES_DAILY_MAX", "3000"))
+# Codes faux tolérés par numéro en 24 heures avant blocage.
+OTP_MAX_FAILURES_PER_DAY = int(env("OTP_MAX_FAILURES_PER_DAY", "10"))
+# Nombre de proxys de confiance devant Django (nginx = 1) : sert à lire la
+# vraie adresse IP dans X-Forwarded-For. 0 = utiliser REMOTE_ADDR.
+TRUSTED_PROXY_COUNT = int(env("TRUSTED_PROXY_COUNT", "0"))
 
 # E-mails (récupération du compte, notifications). En local, ils s'affichent
 # dans le terminal. En production : un serveur SMTP (fournisseur à choisir),

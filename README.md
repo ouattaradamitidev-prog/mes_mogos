@@ -28,6 +28,7 @@ py -m venv .venv
 | Module | État |
 |---|---|
 | Comptes | Un compte = un numéro. Connexion par code SMS (code haché, 5 essais, expiration 10 min, renvoi limité) ; chaque code a un usage (connexion, changement de numéro, récupération, e-mail) et n'est pas interchangeable |
+| Limites d'envoi | Avant chaque code (SMS ou e-mail) : 1 par minute et par usage, 5 par heure et 10 par jour par numéro, 30 par heure et 100 par jour par adresse IP, plafond de 3 000 codes SMS par jour pour la plateforme ; numéro bloqué 24 h après 10 codes faux. Réglables par variables d'environnement ; comptés en base (`accounts/limits.py`) |
 | Profil organisateur | Au premier événement : nom complet, e-mail, acceptation des conditions (date enregistrée), entreprise facultative ; demandé une seule fois |
 | Adresse e-mail | Confirmée par code (`/compte/email/`), envoyé au premier événement ; correction d'une adresse mal saisie ; rappel sur le tableau de bord tant qu'elle n'est pas confirmée |
 | Changement de numéro | `/compte/numero/` : l'utilisateur connecté retape son numéro actuel (sans code, 5 erreurs au plus, accès 10 min), puis confirme le nouveau par SMS ; compte, événements et inscriptions suivent ; l'ancien numéro est prévenu |
@@ -44,7 +45,7 @@ py -m venv .venv
 | Contrôle à l'entrée | Page de scan (caméra du navigateur), vert / orange / rouge, liste gardée hors ligne, synchronisation au retour du réseau |
 | Galerie | Dépôt par glisser-déposer avec nouvel essai automatique, albums par cérémonie, versions allégées, filigrane optionnel, masquage puis publication, SMS « les photos sont en ligne », liens signés qui expirent, ZIP pour l'organisateur |
 | Formules | Découverte, Essentiel, Premium, Prestige ; limites appliquées (invités, cérémonies, QR, galerie, vidéo, stockage, adresse personnalisée, mention de la plateforme). La limite d'invités tient même avec des inscriptions simultanées (verrou sur l'événement) et s'applique aussi aux confirmations faites par l'organisateur |
-| Tâches | `send_reminders` (rappel la veille), `purge_expired` (fin de conservation, anonymisation) |
+| Tâches | `send_reminders` (rappel la veille), `purge_expired` (fin de conservation, anonymisation, codes et adresses IP de plus de 7 jours) |
 
 Sécurité : chaque vue passe par `events/permissions.py::get_event_for_role`, qui
 renvoie 404 dès qu'un utilisateur n'a pas de rôle sur l'événement (règle n° 1).
@@ -69,7 +70,10 @@ son identité.
    la conversion des vidéos (FFmpeg) et l'envoi des SMS ; planifier
    `send_reminders` et `purge_expired`.
 6. **Hébergement** : Docker sur VPS, PostgreSQL (variables `POSTGRES_*`),
-   gunicorn, `collectstatic`, `migrate` à chaque déploiement.
+   gunicorn, `collectstatic`, `migrate` à chaque déploiement. Derrière nginx,
+   mettre `TRUSTED_PROXY_COUNT=1` pour que les limites voient la vraie adresse IP.
+   Ajuster les limites d'envoi (`OTP_MAX_PER_IP_*`, `SMS_CODES_DAILY_MAX`) selon le
+   trafic réel et le budget SMS.
 7. Héberger HTMX et jsQR localement (aujourd'hui chargés depuis un CDN) et ajouter
    un service worker pour que la page de scan s'ouvre sans réseau.
 8. Polices du carton : déposer les fichiers `.ttf` (ex. Playfair Display, Inter)

@@ -19,6 +19,7 @@ class UserAdmin(BaseUserAdmin):
 
 @admin.register(PhoneCode)
 class PhoneCodeAdmin(admin.ModelAdmin):
-    list_display = ["phone", "purpose", "created_at", "attempts", "used"]
+    list_display = ["phone", "purpose", "created_at", "attempts", "verified", "ip"]
     list_filter = ["purpose"]
-    readonly_fields = ["phone", "purpose", "code_hash", "created_at", "attempts", "used"]
+    readonly_fields = ["phone", "purpose", "code_hash", "created_at", "attempts", "used", "verified", "ip"]
+    search_fields = ["phone", "ip"]

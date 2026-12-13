@@ -18,6 +18,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from . import limits
 from .forms import CodeForm
 from .models import PhoneCode
 
@@ -31,13 +32,14 @@ class EmailForm(forms.Form):
 
 def send_email_code(request, user, email):
     """Envoie un code à `email` et la retient comme adresse à confirmer.
-    Renvoie False si un code vient déjà d'être envoyé (moins d'une minute) :
-    l'adresse en attente ne change pas, pour qu'un ancien code ne puisse
-    jamais confirmer une autre adresse."""
+    Renvoie limits.OK ou la raison du refus. En cas de refus, l'adresse en
+    attente ne change pas, pour qu'un ancien code ne puisse jamais confirmer
+    une autre adresse."""
     email = email.strip().lower()
-    if not PhoneCode.can_send(user.phone, Purpose.EMAIL_VERIFY):
-        return False
-    code = PhoneCode.issue(user.phone, Purpose.EMAIL_VERIFY)
+    status = limits.check_send(request, user.phone, Purpose.EMAIL_VERIFY)
+    if status != limits.OK:
+        return status
+    code = PhoneCode.issue(user.phone, Purpose.EMAIL_VERIFY, ip=limits.client_ip(request))
     request.session[PENDING_KEY] = email
     send_mail(
         f"{settings.PLATFORM_NAME} : confirmez votre adresse e-mail",
@@ -49,7 +51,7 @@ def send_email_code(request, user, email):
         None,
         [email],
     )
-    return True
+    return limits.OK
 
 
 @login_required
@@ -63,10 +65,11 @@ def email_settings(request):
         if email == (user.email or "").lower() and user.email_verified:
             messages.info(request, "Cette adresse est déjà confirmée.")
             return redirect("accounts:email")
-        if send_email_code(request, user, email):
+        status = send_email_code(request, user, email)
+        if status == limits.OK:
             messages.success(request, f"Un code a été envoyé à {email}.")
         else:
-            messages.info(request, "Un code vient d'être envoyé. Patientez une minute avant d'en demander un autre.")
+            messages.info(request, limits.MESSAGES[status])
         return redirect("accounts:email")
     return render(
         request,
@@ -90,7 +93,7 @@ def email_verify(request):
         messages.success(request, "Adresse e-mail confirmée. Elle vous permettra de récupérer votre compte si besoin.")
         return redirect(settings.LOGIN_REDIRECT_URL)
     if code_form.is_valid():
-        code_form.add_error("code", "Code incorrect ou expiré.")
+        code_form.add_error("code", limits.wrong_code_message(user.phone))
     return render(
         request,
         "accounts/email.html",
@@ -104,8 +107,9 @@ def email_resend(request):
     pending = request.session.get(PENDING_KEY)
     if not pending:
         return redirect("accounts:email")
-    if send_email_code(request, request.user, pending):
+    status = send_email_code(request, request.user, pending)
+    if status == limits.OK:
         messages.success(request, "Nouveau code envoyé.")
     else:
-        messages.info(request, "Patientez une minute avant de demander un nouveau code.")
+        messages.info(request, limits.MESSAGES[status])
     return redirect("accounts:email")

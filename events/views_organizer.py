@@ -13,6 +13,7 @@ from django.utils.html import format_html
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from accounts import limits
 from accounts.email_check import send_email_code
 from accounts.phone import normalize_phone
 
@@ -56,7 +57,7 @@ def event_create(request):
             event = create_event(request.user, form.event_data())
         messages.success(request, "Événement créé. Vérifiez les cérémonies proposées, puis partagez le lien.")
         user = request.user
-        if user.email and not user.email_verified and send_email_code(request, user, user.email):
+        if user.email and not user.email_verified and send_email_code(request, user, user.email) == limits.OK:
             messages.info(
                 request,
                 format_html(

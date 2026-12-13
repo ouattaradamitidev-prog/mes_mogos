@@ -9,6 +9,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from . import limits
 from .forms import CodeForm, CurrentPhoneForm, PhoneChangeForm, PhoneForm
 from .models import PhoneCode, User
 from .sms import send_sms
@@ -21,22 +22,32 @@ def _safe_next(request, default):
     return default
 
 
-def issue_code(phone, label="votre code", purpose=PhoneCode.Purpose.LOGIN):
-    """Envoie un code par SMS, sauf si le dernier code de cet usage a moins
-    de OTP_RESEND_SECONDS. Renvoie False si l'envoi est refusé pour cause
-    de délai."""
-    if not PhoneCode.can_send(phone, purpose):
-        return False
-    code = PhoneCode.issue(phone, purpose)
+def issue_code(request, phone, label="votre code", purpose=PhoneCode.Purpose.LOGIN):
+    """Envoie un code par SMS si les limites le permettent (accounts/limits.py).
+    Renvoie limits.OK ou la raison du refus (TOO_SOON, LIMITED, LOCKED)."""
+    status = limits.check_send(request, phone, purpose)
+    if status != limits.OK:
+        return status
+    code = PhoneCode.issue(phone, purpose, ip=limits.client_ip(request))
     send_sms(phone, f"{settings.PLATFORM_NAME} : {label} est {code}. Il expire dans 10 minutes.")
-    return True
+    return limits.OK
 
 
 def send_login_code(request, phone):
-    if not issue_code(phone):
-        return False
-    request.session["login_phone"] = phone
-    return True
+    """Envoie un code de connexion. Renvoie le statut de limits. Si un code
+    est déjà en route (TOO_SOON), la page de saisie reste accessible."""
+    status = issue_code(request, phone)
+    if status in (limits.OK, limits.TOO_SOON):
+        request.session["login_phone"] = phone
+    return status
+
+
+def announce(request, status):
+    """Message pour un renvoi de code."""
+    if status == limits.OK:
+        messages.success(request, "Nouveau code envoyé.")
+    else:
+        messages.info(request, limits.MESSAGES[status])
 
 
 def login_phone(request):
@@ -45,11 +56,13 @@ def login_phone(request):
     form = PhoneForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         phone = form.cleaned_data["phone"]
-        request.session["login_next"] = _safe_next(request, "")
-        if not send_login_code(request, phone):
-            request.session["login_phone"] = phone
-            messages.info(request, "Un code vient déjà d'être envoyé. Patientez une minute avant d'en demander un autre.")
-        return redirect("accounts:verify")
+        status = send_login_code(request, phone)
+        if status in (limits.OK, limits.TOO_SOON):
+            request.session["login_next"] = _safe_next(request, "")
+            if status == limits.TOO_SOON:
+                messages.info(request, limits.MESSAGES[status])
+            return redirect("accounts:verify")
+        form.add_error("phone", limits.MESSAGES[status])
     return render(request, "accounts/login.html", {"form": form, "next": request.GET.get("next", "")})
 
 
@@ -66,7 +79,7 @@ def verify_code(request):
                 request.session.pop(key, None)
             login(request, user, backend="django.contrib.auth.backends.ModelBackend")
             return redirect(nxt)
-        form.add_error("code", "Code incorrect ou expiré.")
+        form.add_error("code", limits.wrong_code_message(phone))
     return render(request, "accounts/verify.html", {"form": form, "phone": phone})
 
 
@@ -75,10 +88,7 @@ def resend_code(request):
     phone = request.session.get("login_phone")
     if not phone:
         return redirect("accounts:login")
-    if send_login_code(request, phone):
-        messages.success(request, "Nouveau code envoyé.")
-    else:
-        messages.info(request, "Patientez une minute avant de demander un nouveau code.")
+    announce(request, send_login_code(request, phone))
     return redirect("accounts:verify")
 
 
@@ -113,10 +123,13 @@ def phone_change(request):
     form = PhoneChangeForm(request.POST or None, user=request.user)
     if request.method == "POST" and form.is_valid():
         phone = form.cleaned_data["phone"]
-        request.session[PHONE_CHANGE_KEY] = phone
-        if not issue_code(phone, "votre code de changement de numéro", PhoneCode.Purpose.PHONE_CHANGE):
-            messages.info(request, "Un code vient déjà d'être envoyé à ce numéro. Patientez une minute avant d'en redemander un.")
-        return redirect("accounts:phone_change_verify")
+        status = issue_code(request, phone, "votre code de changement de numéro", PhoneCode.Purpose.PHONE_CHANGE)
+        if status in (limits.OK, limits.TOO_SOON):
+            request.session[PHONE_CHANGE_KEY] = phone
+            if status == limits.TOO_SOON:
+                messages.info(request, limits.MESSAGES[status])
+            return redirect("accounts:phone_change_verify")
+        form.add_error("phone", limits.MESSAGES[status])
     return render(request, "accounts/phone_change.html", {"form": form})
 
 
@@ -163,7 +176,7 @@ def phone_change_verify(request):
             request.session.pop(PHONE_CHANGE_KEY, None)
             messages.error(request, "Ce numéro vient d'être utilisé par un autre compte.")
             return redirect("accounts:phone_change")
-        form.add_error("code", "Code incorrect ou expiré.")
+        form.add_error("code", limits.wrong_code_message(new_phone))
     return render(request, "accounts/phone_change_verify.html", {"form": form, "phone": new_phone})
 
 
@@ -173,10 +186,7 @@ def phone_change_resend(request):
     new_phone = request.session.get(PHONE_CHANGE_KEY)
     if not new_phone:
         return redirect("accounts:phone_change")
-    if issue_code(new_phone, "votre code de changement de numéro", PhoneCode.Purpose.PHONE_CHANGE):
-        messages.success(request, "Nouveau code envoyé.")
-    else:
-        messages.info(request, "Patientez une minute avant de demander un nouveau code.")
+    announce(request, issue_code(request, new_phone, "votre code de changement de numéro", PhoneCode.Purpose.PHONE_CHANGE))
     return redirect("accounts:phone_change_verify")
 
 

@@ -6,6 +6,7 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
+from accounts import limits
 from accounts.views import send_login_code
 
 from .forms import GuestRegistrationForm
@@ -71,6 +72,8 @@ def register(request, slug):
             phone = data["phone"]
             if event.invite_mode == Event.InviteMode.LIST and not event.guests.filter(phone=phone).exists():
                 form.add_error("phone", "Ce numéro n'est pas sur la liste des invités. Contactez l'organisateur.")
+            elif (status := send_login_code(request, phone)) not in (limits.OK, limits.TOO_SOON):
+                form.add_error("phone", limits.MESSAGES[status])
             else:
                 request.session[PENDING_KEY] = {
                     "event": event.pk,
@@ -83,8 +86,7 @@ def register(request, slug):
                 }
                 request.session["pending_name"] = data["name"]
                 request.session["login_next"] = reverse("events:register_finish", args=[slug])
-                if not send_login_code(request, phone):
-                    request.session["login_phone"] = phone
+                if status == limits.TOO_SOON:
                     messages.info(request, "Un code vient déjà de vous être envoyé.")
                 return redirect("accounts:verify")
 
