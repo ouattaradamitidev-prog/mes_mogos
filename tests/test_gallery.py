@@ -15,6 +15,13 @@ from .helpers import make_event, make_user
 TMP = tempfile.mkdtemp()
 
 
+def consume(response):
+    """Lit un fichier servi jusqu'au bout, ce qui le referme. Ne jamais
+    appeler response.close() directement dans un test : Django y voit la fin
+    de la requête et ferme la connexion à la base (PostgreSQL en échoue)."""
+    return b"".join(response.streaming_content)
+
+
 def jpeg():
     buf = io.BytesIO()
     Image.new("RGB", (2400, 1600), (200, 120, 50)).save(buf, "JPEG")
@@ -73,7 +80,7 @@ class GalleryTests(TestCase):
         self.assertEqual(len(resp.context["albums"]), 1)
         thumb = resp.context["albums"][0][1][0]["thumb"]
         resp = self.client.get(thumb)
-        resp.close()  # referme le fichier servi
+        consume(resp)
         self.assertEqual(resp.status_code, 200)
         # Un inconnu connecté ne voit ni la galerie ni le fichier, même avec le lien.
         self.client.force_login(self.stranger)
@@ -144,7 +151,7 @@ class UploadSafetyTests(TestCase):
         from gallery.views import media_url
 
         resp = self.client.get(media_url(media, "original"))
-        resp.close()
+        consume(resp)
         self.assertEqual(resp["Content-Type"], "image/jpeg")
         self.assertIn("sandbox", resp["Content-Security-Policy"])
         # Un ancien fichier au type inattendu est téléchargé, jamais affiché.
@@ -152,6 +159,6 @@ class UploadSafetyTests(TestCase):
         Media.objects.filter(pk=media.pk).update(original=media.original.name.replace(".jpg", ".html"))
         media.refresh_from_db()
         resp = self.client.get(media_url(media, "original"))
-        resp.close()
+        consume(resp)
         self.assertEqual(resp["Content-Type"], "application/octet-stream")
         self.assertTrue(resp["Content-Disposition"].startswith("attachment"))

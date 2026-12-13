@@ -101,8 +101,7 @@ class GalleryCleanupTests(TestCase):
         self.album.save()
         Media.objects.filter(pk=self.media.pk).update(original_name="../../evil.exe")
         resp = self.client.get(reverse("gallery:zip", args=[self.event.slug]))
-        data = b"".join(resp.streaming_content)
-        resp.close()
+        data = b"".join(resp.streaming_content)  # lu jusqu'au bout : fichier refermé
         names = zipfile.ZipFile(io.BytesIO(data)).namelist()
         self.assertEqual(len(names), 1)
         self.assertNotIn("..", names[0])

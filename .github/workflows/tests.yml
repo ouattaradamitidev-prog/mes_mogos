@@ -54,7 +54,9 @@ jobs:
             requirements-prod.txt
 
       - name: Dépendances
-        run: pip install -r requirements-prod.txt
+        # tblib : en mode parallèle, affiche le vrai message d'un test en échec
+        # (sans lui, seulement « cannot pickle 'traceback' object »).
+        run: pip install -r requirements-prod.txt tblib
 
       - name: Migrations à jour
         run: python manage.py makemigrations --check --dry-run
