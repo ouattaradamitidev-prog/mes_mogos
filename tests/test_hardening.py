@@ -188,3 +188,79 @@ class ColumnLengthTests(TestCase):
                         self.assertLessEqual(len(value), field.max_length, f"{model.__name__}.{field.name} : {value!r}")
                     checked += 1
         self.assertGreaterEqual(checked, 3)
+
+
+class SmsAlphabetTests(TestCase):
+    """Un caractère hors de l'alphabet standard fait passer le SMS à 70
+    caractères au lieu de 160 : souvent 2 SMS facturés au lieu d'1."""
+
+    def test_message_is_converted_before_sending(self):
+        from accounts.sms import GSM_CHARS, MemoryBackend, send_sms
+
+        MemoryBackend.outbox.clear()
+        with self.settings(SMS_BACKEND="memory"):
+            send_sms("+2250700000001", "Mes Môgôs : Fête de Baptême — Fiançailles d’Awa, été à où")
+        sent = MemoryBackend.outbox[-1][1]
+        self.assertEqual(sent, "Mes Mogos : Fete de Bapteme - Fiancailles d'Awa, été à où")
+        self.assertTrue(all(c in GSM_CHARS for c in sent))
+
+    def test_text_without_equivalent_is_kept_readable(self):
+        from accounts.sms import to_gsm
+
+        self.assertEqual(to_gsm("Fête 🎉"), "Fête 🎉")
+
+
+class IvorianPhoneTests(TestCase):
+    """Un numéro qui ne peut pas recevoir de SMS est refusé dès la saisie :
+    sinon l'invité attend un code qui n'arrive jamais."""
+
+    def test_rules(self):
+        from django.core.exceptions import ValidationError
+
+        from accounts.phone import normalize_phone
+
+        self.assertEqual(normalize_phone("07 08 09 10 11"), "+2250708091011")
+        self.assertEqual(normalize_phone("00225 05 00 00 00 10"), "+2250500000010")
+        self.assertEqual(normalize_phone("+33 6 12 34 56 78"), "+33612345678")  # diaspora
+        for bad in ["+225 07 07 07 07 0", "27 12 34 56 78", "12 34 56 78 90", "+225 07070707070"]:
+            with self.subTest(bad), self.assertRaises(ValidationError):
+                normalize_phone(bad)
+
+    def test_login_form_explains(self):
+        resp = self.client.post(reverse("accounts:login"), {"phone": "27 22 44 55 66"})
+        self.assertContains(resp, "numéro de mobile")
+
+
+class ContentSecurityPolicyTests(TestCase):
+    def test_pages_have_a_policy_and_inline_scripts_carry_the_nonce(self):
+        import re
+
+        owner = make_user("0700000001", "Awa Koné")
+        event = make_event(owner)
+        type(event).objects.filter(pk=event.pk).update(status=type(event).Status.PUBLISHED)
+        resp = self.client.get(reverse("events:public", args=[event.slug]))
+        policy = resp["Content-Security-Policy"]
+        self.assertIn("script-src 'self' 'nonce-", policy)
+        self.assertNotIn("unsafe-inline' https", policy.split("script-src")[1].split(";")[0])
+        nonce = re.search(r"'nonce-([^']+)'", policy).group(1)
+        scripts = re.findall(r"<script(?![^>]*\bsrc=)([^>]*)>", resp.content.decode())
+        self.assertTrue(scripts)
+        for attrs in scripts:
+            self.assertIn(f'nonce="{nonce}"', attrs)
+
+    def test_no_inline_event_handlers_in_templates(self):
+        import pathlib
+        import re
+
+        from django.conf import settings
+
+        offenders = [
+            str(p) for p in pathlib.Path(settings.BASE_DIR, "templates").rglob("*.html")
+            if re.search(r"\son[a-z]+=\"", p.read_text(encoding="utf-8"))
+        ]
+        self.assertEqual(offenders, [])
+
+    def test_media_keep_their_own_policy(self):
+        from gallery.views import MEDIA_CSP
+
+        self.assertIn("sandbox", MEDIA_CSP)

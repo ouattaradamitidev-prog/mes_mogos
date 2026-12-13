@@ -8,6 +8,8 @@ dans la console.
 import os
 from pathlib import Path
 
+from django.utils.csp import CSP
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -48,8 +50,30 @@ INSTALLED_APPS = [
     "gallery",
 ]
 
+# Politique de sécurité du contenu : deuxième barrière si un contenu
+# s'affichait un jour sans échappement. Scripts du site seulement (et ceux de
+# la page d'accueil sur cdn.jsdelivr.net), scripts intégrés uniquement avec le
+# nonce de la page. Les médias de la galerie gardent leur propre politique.
+# Pas de form-action : le paiement redirige vers le site de l'agrégateur.
+SECURE_CSP = {
+    "default-src": [CSP.SELF],
+    "script-src": [CSP.SELF, CSP.NONCE, "https://cdn.jsdelivr.net"],
+    "style-src": [CSP.SELF, CSP.UNSAFE_INLINE],
+    # Image et vidéo de présentation de la page d'accueil, hébergées ailleurs
+    # (à rapatrier dans static/ pour ne plus dépendre de ces hôtes).
+    "img-src": [CSP.SELF, "data:", "blob:", "https://images.higgs.ai"],
+    "media-src": [CSP.SELF, "blob:", "https://d8j0ntlcm91z4.cloudfront.net"],
+    "font-src": [CSP.SELF, "data:"],
+    "connect-src": [CSP.SELF],
+    "worker-src": [CSP.SELF],
+    "object-src": [CSP.NONE],
+    "base-uri": [CSP.SELF],
+    "frame-ancestors": [CSP.NONE],
+}
+
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -70,6 +94,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "django.template.context_processors.csp",
                 "events.context_processors.platform",
             ],
         },

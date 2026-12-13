@@ -6,6 +6,6 @@
 <form method="post" class="form narrow">{% csrf_token %}
   {{ form.as_div }}
   <button class="btn btn-primary">Enregistrer</button>
-  {% if guest %}<button class="btn btn-danger" name="delete" value="1" onclick="return confirm('Retirer cet invité ?')">Retirer</button>{% endif %}
+  {% if guest %}<button class="btn btn-danger" name="delete" value="1" data-confirm="Retirer cet invité ?">Retirer</button>{% endif %}
 </form>
 {% endblock %}

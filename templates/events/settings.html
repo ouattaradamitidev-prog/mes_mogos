@@ -9,7 +9,7 @@
   <summary>Supprimer l'événement</summary>
   <form method="post" action="{% url 'events:delete' event.slug %}">{% csrf_token %}
     <p class="small">Réservé à l'organisateur principal. Tapez <code>{{ event.slug }}</code> pour confirmer.</p>
-    <input type="text" name="confirm" autocomplete="off">
+    <input type="text" name="confirm" autocomplete="off" aria-label="Adresse de l'événement, pour confirmer la suppression">
     <button class="btn btn-danger">Supprimer définitivement</button>
   </form>
 </details>

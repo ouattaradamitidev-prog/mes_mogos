@@ -5,7 +5,7 @@
 <section class="card">
   <h2>Lien à partager</h2>
   <div class="share">
-    <input type="text" readonly value="{{ public_url }}" onclick="this.select()">
+    <input type="text" readonly value="{{ public_url }}" data-select-on-click aria-label="Lien de l'événement à copier">
     <a class="btn btn-whatsapp" target="_blank" rel="noopener" href="https://wa.me/?text={{ share_text|urlencode }}">Partager sur WhatsApp</a>
   </div>
   <form method="post" action="{% url 'events:publish' event.slug %}" class="mt">{% csrf_token %}

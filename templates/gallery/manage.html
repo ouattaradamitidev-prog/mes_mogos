@@ -20,7 +20,7 @@
       <button class="btn btn-primary" name="action" value="publish">Republier</button>
       <span class="small muted">Les invités ont déjà été prévenus ; conservation jusqu'au {{ expires_at|date:"j F Y" }}.</span>
       {% else %}
-      <button class="btn btn-primary" name="action" value="publish" onclick="return confirm('Publier la galerie et prévenir les invités par SMS ? Ils ne sont prévenus qu’une fois.')">Publier et prévenir les invités</button>
+      <button class="btn btn-primary" name="action" value="publish" data-confirm="Publier la galerie et prévenir les invités par SMS ? Ils ne sont prévenus qu’une fois.">Publier et prévenir les invités</button>
       {% endif %}
     {% endif %}
   </form>

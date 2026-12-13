@@ -33,7 +33,7 @@ class Command(BaseCommand):
                     continue
                 send_sms(
                     link.guest.phone,
-                    f"Rappel : {ceremony.event.title} — {ceremony.name} demain{when}{where}. "
+                    f"Rappel : {ceremony.event.title} - {ceremony.name} demain{when}{where}. "
                     "Pensez à votre carton avec QR code.",
                 )
                 sent += 1

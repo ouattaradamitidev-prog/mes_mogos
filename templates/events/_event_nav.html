@@ -14,5 +14,5 @@
     <a href="{% url 'events:plans' event.slug %}"{% if request.resolver_match.url_name == "plans" %} class="on" aria-current="page"{% endif %}>Formule</a>
   </nav>
 </div>
-<script>/* sur téléphone, on fait défiler les onglets jusqu'à celui qui est ouvert */
+<script nonce="{{ csp_nonce }}">/* sur téléphone, on fait défiler les onglets jusqu'à celui qui est ouvert */
 (function(){var n=document.querySelector('.tabs'),a=n&&n.querySelector('.on');if(a)n.scrollLeft=a.offsetLeft-(n.clientWidth-a.offsetWidth)/2;})();</script>

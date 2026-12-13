@@ -45,7 +45,7 @@
 <footer class="footer slim">{% if not event.plan.hide_branding %}Créé avec <a href="{% url 'home' %}">{{ PLATFORM_NAME }}</a> · développé par {{ STUDIO_NAME }}{% endif %}</footer>
 {% endblock %}
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function(){var el=document.querySelector('.countdown');if(!el)return;var t=new Date(el.dataset.date);
 function tick(){var d=t-new Date();if(d<=0){el.textContent="C'est le grand jour !";return;}
 var j=Math.floor(d/864e5),h=Math.floor(d%864e5/36e5),m=Math.floor(d%36e5/6e4);

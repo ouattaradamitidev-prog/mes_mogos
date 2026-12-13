@@ -28,6 +28,9 @@ py -m venv .venv
 | Module | État |
 |---|---|
 | Comptes | Un compte = un numéro. Connexion par code SMS (code haché, 5 essais, expiration 10 min, renvoi limité) ; chaque code a un usage (connexion, changement de numéro, récupération, e-mail) et n'est pas interchangeable |
+| Numéros | Numéro ivoirien : 10 chiffres et mobile (01, 05, 07), sinon message clair (un fixe ne recevrait pas le code) ; numéros étrangers acceptés (diaspora) |
+| SMS | Texte converti en alphabet standard avant l'envoi (ê→e, ô→o, ç→c, tiret long→-) : 160 caractères par SMS au lieu de 70, souvent 1 SMS facturé au lieu de 2 ; é, è, à, ù gardés ; texte gardé tel quel s'il contient un caractère sans équivalent (emoji) |
+| Politique de sécurité du contenu | Sur toutes les pages (`SECURE_CSP`) : scripts du site et de cdn.jsdelivr.net (animations de l'accueil), scripts intégrés avec nonce, aucun `onclick` dans les pages (`static/js/app.js` gère `data-confirm`) ; image et vidéo de l'accueil autorisées depuis leurs hôtes actuels, à rapatrier dans `static/` |
 | Limites d'envoi | Avant chaque code (SMS ou e-mail) : 1 par minute et par usage, 5 par heure et 10 par jour par numéro, 30 par heure et 100 par jour par adresse IP, plafond de 3 000 codes SMS par jour pour la plateforme ; numéro bloqué 24 h après 10 codes faux. Réglables par variables d'environnement ; comptés en base (`accounts/limits.py`) |
 | Sessions | Changement de numéro et récupération ferment les sessions des autres appareils ; bouton « Déconnecter mes autres appareils » |
 | Nouvel appareil | Pour un compte avec e-mail confirmé, une connexion depuis un appareil inconnu demande aussi un code par e-mail (protège contre une puce réattribuée) ; appareil reconnu un an (cookie signé) |

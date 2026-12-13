@@ -38,7 +38,7 @@
     <p class="small muted">Exemple avec un invité fictif. Mis à jour après chaque enregistrement.</p>
     <img class="card-preview" src="{% url 'events:card_preview' event.slug %}?v={{ v }}" alt="Aperçu">
     <form method="post" class="mt">{% csrf_token %}
-      <button class="linklike" name="action" value="remove" onclick="return confirm('Retirer votre carton et revenir au modèle ?')">Retirer mon carton et utiliser un modèle</button>
+      <button class="linklike" name="action" value="remove" data-confirm="Retirer votre carton et revenir au modèle ?">Retirer mon carton et utiliser un modèle</button>
     </form>
   </section>
 </div>
