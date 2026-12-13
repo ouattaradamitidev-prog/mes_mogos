@@ -146,3 +146,73 @@ class GuestListCapTests(TestCase):
         event = make_event(self.owner, plan="prestige", title="Grande fête")
         self.assertIsNone(event.guest_list_cap())
         self.assertFalse(event.guest_list_full(adding=10_000))
+
+
+@override_settings(MEDIA_ROOT=TMP, SMS_BACKEND="memory")
+class UploadRobustnessTests(TestCase):
+    """Photos abîmées ou trop grandes, archive de la galerie."""
+
+    def setUp(self):
+        self.owner = make_user("0700000001")
+        self.event = make_event(self.owner, plan="premium")
+        self.client.force_login(self.owner)
+        self.client.get(reverse("gallery:upload", args=[self.event.slug]))
+        self.album = self.event.albums.first()
+        self.url = reverse("gallery:upload_file", args=[self.event.slug])
+
+    def files_on_disk(self):
+        return sum(len(files) for _, _, files in os.walk(TMP))
+
+    def send(self, data, name="photo.jpg"):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        return self.client.post(self.url, {"album": self.album.pk, "file": SimpleUploadedFile(name, data, "image/jpeg")})
+
+    def test_truncated_photo_is_refused_without_leftover_files(self):
+        """Envoi coupé par le réseau : refus clair (4xx, donc pas de nouvel
+        essai automatique) et aucun fichier orphelin sur le disque."""
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (800, 600), (200, 30, 30)).save(buf, "JPEG")
+        before = self.files_on_disk()
+        resp = self.send(buf.getvalue()[:-400])
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("incomplète", resp.json()["error"])
+        self.assertEqual(Media.objects.count(), 0)
+        self.assertEqual(self.files_on_disk(), before)
+
+    def test_too_large_photo_has_a_clear_message(self):
+        from unittest.mock import patch
+
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (400, 300)).save(buf, "PNG")
+        with patch("gallery.images.MAX_OTHER_PIXELS", 400 * 300 - 1):
+            resp = self.send(buf.getvalue(), "photo.png")
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("trop grande", resp.json()["error"])
+
+    def test_big_jpeg_is_reduced(self):
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (6000, 4000), (10, 120, 200)).save(buf, "JPEG")
+        self.assertEqual(self.send(buf.getvalue()).status_code, 200)
+        media = Media.objects.get()
+        with media.web.open("rb") as fh, Image.open(fh) as web:
+            self.assertEqual(max(web.size), 1600)
+
+    def test_zip_is_streamed_and_complete(self):
+        payloads = []
+        for n in range(3):
+            data = jpeg().read()
+            payloads.append(data)
+            self.assertEqual(self.send(data, f"p{n}.jpg").status_code, 200)
+        resp = self.client.get(reverse("gallery:zip", args=[self.event.slug]))
+        self.assertTrue(resp.streaming)
+        self.assertEqual(resp["X-Accel-Buffering"], "no")
+        archive = zipfile.ZipFile(io.BytesIO(b"".join(resp.streaming_content)))
+        self.assertIsNone(archive.testzip())  # sommes de contrôle correctes
+        self.assertEqual(sorted(archive.read(n) for n in archive.namelist()), sorted(payloads))

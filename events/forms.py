@@ -387,6 +387,8 @@ class CustomCardUploadForm(forms.ModelForm):
     """Envoi du carton conçu par l'organisateur (image JPG ou PNG)."""
 
     MAX_BYTES = 10 * 1024 * 1024
+
+    MAX_PIXELS = 40_000_000
     MIN_WIDTH = 600
 
     class Meta:
@@ -413,6 +415,10 @@ class CustomCardUploadForm(forms.ModelForm):
             f.seek(0)
         if fmt not in ("JPEG", "PNG", "WEBP"):
             raise ValidationError("Format accepté : JPG, PNG ou WEBP. Pour un PDF, exportez-le d'abord en image.")
+        if width * height > self.MAX_PIXELS:
+            # Une image très compressée peut peser peu et occuper des
+            # centaines de Mo une fois décodée pour créer les cartons.
+            raise ValidationError("Image trop grande : 40 mégapixels au maximum.")
         if min(width, height) < self.MIN_WIDTH:
             raise ValidationError(f"Image trop petite ({width}×{height} px) : au moins {self.MIN_WIDTH} px de côté pour un QR code lisible.")
         return f

@@ -1,3 +1,4 @@
+from unittest.mock import patch
 import io
 import shutil
 import tempfile
@@ -99,6 +100,8 @@ class CustomCardTests(TestCase):
     def test_rejects_bad_files(self):
         resp = self.upload(card_file(size=(300, 400)))
         self.assertContains(resp, "trop petite")
+        with patch("events.forms.CustomCardUploadForm.MAX_PIXELS", 600 * 900 - 1):
+            self.assertContains(self.upload(card_file(size=(600, 900))), "Image trop grande")
         resp = self.upload(SimpleUploadedFile("carton.pdf", b"%PDF-1.4 faux", content_type="application/pdf"))
         self.assertEqual(resp.status_code, 200)
         self.event.refresh_from_db()

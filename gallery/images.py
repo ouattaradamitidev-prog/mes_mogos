@@ -12,6 +12,19 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 WEB_SIZE = 1600
 THUMB_SIZE = 480
 
+# Taille maximale acceptée. Les JPEG sont décodés directement en taille réduite
+# (voir build_variants) : même un 200 Mpx (mode haute définition de certains
+# téléphones) tient en quelques dizaines de Mo. Les autres formats sont décodés
+# en entier (3 octets par pixel), d'où une limite plus basse.
+MAX_JPEG_PIXELS = 210_000_000
+MAX_OTHER_PIXELS = 60_000_000
+# Pillow refuse lui-même au-delà du double : on garde la main sur le message.
+Image.MAX_IMAGE_PIXELS = MAX_JPEG_PIXELS
+
+
+class PhotoRejected(Exception):
+    """Photo reconnue mais refusée ; le message est montré au photographe."""
+
 
 def _resized(img, size, watermark=""):
     copy = img.copy()
@@ -30,9 +43,18 @@ def _resized(img, size, watermark=""):
 
 
 def build_variants(media, watermark=""):
-    with media.original.open("rb") as fh:
-        img = Image.open(fh)
-        img = ImageOps.exif_transpose(img).convert("RGB")
+    """Lève PhotoRejected si la photo ne peut pas être décodée (fichier coupé
+    par une coupure de réseau, contenu abîmé)."""
+    try:
+        with media.original.open("rb") as fh:
+            img = Image.open(fh)
+            if img.format == "JPEG":
+                # Décodage directement à 1/2, 1/4 ou 1/8 de la taille, en
+                # restant au-dessus de WEB_SIZE : beaucoup moins de mémoire.
+                img.draft("RGB", (WEB_SIZE, WEB_SIZE))
+            img = ImageOps.exif_transpose(img).convert("RGB")
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise PhotoRejected("Photo illisible ou incomplète : renvoyez-la depuis l'appareil.") from exc
     media.web.save("web.jpg", _resized(img, WEB_SIZE, watermark), save=False)
     media.thumb.save("thumb.jpg", _resized(img, THUMB_SIZE), save=False)
 
@@ -65,11 +87,16 @@ def detect_media(uploaded):
     try:
         with Image.open(uploaded) as img:
             fmt = img.format
+            pixels = img.width * img.height
             img.verify()
+    except Image.DecompressionBombError:
+        raise PhotoRejected("Photo trop grande.")
     except Exception:
         return None
     finally:
         uploaded.seek(0)
-    if fmt in IMAGE_FORMATS:
-        return "photo", IMAGE_FORMATS[fmt][0]
-    return None
+    if fmt not in IMAGE_FORMATS:
+        return None
+    if pixels > (MAX_JPEG_PIXELS if fmt == "JPEG" else MAX_OTHER_PIXELS):
+        raise PhotoRejected("Photo trop grande : envoyez-la en JPEG, ou réduisez sa résolution.")
+    return "photo", IMAGE_FORMATS[fmt][0]

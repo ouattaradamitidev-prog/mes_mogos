@@ -1,7 +1,5 @@
 import calendar
-import shutil
 import mimetypes
-import tempfile
 import zipfile
 from datetime import timedelta
 
@@ -10,7 +8,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.db.models import Sum
-from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -21,7 +19,7 @@ from events.models import Event, Guest
 from events.permissions import MANAGE, UPLOAD, get_event_for_role, guest_for, roles_for
 from events.services import notify_gallery_published
 
-from .images import SAFE_TYPES, build_variants, detect_media
+from .images import SAFE_TYPES, PhotoRejected, build_variants, detect_media
 from .models import Album, Media
 
 LINK_SALT = "mesmogos.media-link"
@@ -114,7 +112,10 @@ def upload_file(request, slug):
 
     # Type reconnu d'après le contenu, jamais d'après le nom ou le navigateur :
     # un « .html » annoncé comme vidéo est refusé.
-    detected = detect_media(f)
+    try:
+        detected = detect_media(f)
+    except PhotoRejected as exc:
+        return JsonResponse({"error": str(exc)}, status=422)
     if detected is None:
         return JsonResponse({"error": "Format non reconnu (photos JPG, PNG, WEBP ; vidéos MP4, MOV, WEBM)."}, status=415)
     kind_name, ext = detected
@@ -129,7 +130,16 @@ def upload_file(request, slug):
     media.original.save(f"media.{ext}", f, save=False)  # extension imposée par le type reconnu
     if kind == Media.Kind.PHOTO:
         watermark = request.user.name if request.POST.get("watermark") == "1" else ""
-        build_variants(media, watermark)
+        try:
+            build_variants(media, watermark)
+        except PhotoRejected as exc:
+            # Les fichiers déjà écrits ne sont rattachés à rien : on les
+            # efface, sinon ils resteraient sur le disque. Réponse 4xx : le
+            # navigateur ne renvoie pas une photo qui échouerait à nouveau.
+            for field in (media.original, media.web, media.thumb):
+                if field:
+                    field.delete(save=False)
+            return JsonResponse({"error": str(exc)}, status=422)
     media.save()
     return JsonResponse({"id": media.pk, "thumb": media_url(media, "thumb") if media.thumb else None})
 
@@ -186,30 +196,72 @@ def manage(request, slug):
     )
 
 
+class _ZipSink:
+    """Destination d'écriture du ZIP : garde les octets produits jusqu'à ce
+    qu'ils soient envoyés. Sans seek(), zipfile écrit l'archive d'une traite
+    (tailles et sommes de contrôle après chaque fichier)."""
+
+    def __init__(self):
+        self.chunks = []
+        self.position = 0
+
+    def write(self, data):
+        self.chunks.append(bytes(data))
+        self.position += len(data)
+        return len(data)
+
+    def tell(self):
+        return self.position
+
+    def flush(self):
+        pass
+
+    def drain(self):
+        chunks, self.chunks = self.chunks, []
+        return chunks
+
+
+def _zip_entries(event):
+    """(nom dans l'archive, média), avec des noms nettoyés : pas de « ../ »
+    ni de caractère dangereux venant d'un titre d'album ou d'un nom de fichier."""
+    used = set()
+    for a, album in enumerate(event.albums.all(), start=1):
+        folder = slugify(album.title)[:60] or f"album-{a}"
+        for i, m in enumerate(album.media.all(), start=1):
+            ext = m.original.name.rsplit(".", 1)[-1].lower() if "." in m.original.name else "bin"
+            stem = slugify(m.original_name.rsplit(".", 1)[0])[:60] or m.kind
+            name = f"{folder}/{i:04d}-{stem}.{ext}"
+            while name in used:
+                name = f"{folder}/{i:04d}-{stem}-{len(used)}.{ext}"
+            used.add(name)
+            yield name, m
+
+
+def _zip_stream(entries):
+    sink = _ZipSink()
+    with zipfile.ZipFile(sink, "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
+        for name, m in entries:
+            with m.original.open("rb") as src, zf.open(name, "w", force_zip64=True) as dst:
+                while chunk := src.read(1024 * 1024):
+                    dst.write(chunk)
+                    yield from sink.drain()
+            yield from sink.drain()
+    yield from sink.drain()
+
+
 @login_required
 def download_zip(request, slug):
-    """Archive de toute la galerie. Chaque fichier est recopié par morceaux
-    dans un fichier temporaire sur disque (jamais entièrement en mémoire),
-    avec des noms nettoyés : pas de « ../ » ni de caractère dangereux venant
-    d'un titre d'album ou d'un nom de fichier. En production, à passer dans
-    une tâche Celery pour les très grosses galeries."""
+    """Archive de toute la galerie, produite au fil de l'envoi : le
+    téléchargement commence tout de suite, sans copie temporaire de la
+    galerie sur le disque ni attente de la fin de la construction (une
+    galerie de 20 ou 100 Go dépasserait tout délai)."""
     event = get_event_for_role(request.user, slug, MANAGE)
-    tmp = tempfile.TemporaryFile()
-    used = set()
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
-        for a, album in enumerate(event.albums.all(), start=1):
-            folder = slugify(album.title)[:60] or f"album-{a}"
-            for i, m in enumerate(album.media.all(), start=1):
-                ext = m.original.name.rsplit(".", 1)[-1].lower() if "." in m.original.name else "bin"
-                stem = slugify(m.original_name.rsplit(".", 1)[0])[:60] or m.kind
-                name = f"{folder}/{i:04d}-{stem}.{ext}"
-                while name in used:
-                    name = f"{folder}/{i:04d}-{stem}-{len(used)}.{ext}"
-                used.add(name)
-                with m.original.open("rb") as src, zf.open(name, "w", force_zip64=True) as dst:
-                    shutil.copyfileobj(src, dst, 1024 * 1024)
-    tmp.seek(0)
-    return FileResponse(tmp, as_attachment=True, filename=f"galerie-{event.slug}.zip")
+    entries = list(_zip_entries(event))
+    resp = StreamingHttpResponse(_zip_stream(entries), content_type="application/zip")
+    resp["Content-Disposition"] = f'attachment; filename="galerie-{event.slug}.zip"'
+    # nginx transmet directement, sans copier l'archive dans ses fichiers temporaires.
+    resp["X-Accel-Buffering"] = "no"
+    return resp
 
 
 # --- Invités : consultation -------------------------------------------------

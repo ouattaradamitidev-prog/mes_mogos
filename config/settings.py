@@ -122,7 +122,11 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 # stockage S3 (Cloudflare R2, Backblaze B2) via django-storages.
 MEDIA_ROOT = BASE_DIR / "media_private"
 MEDIA_URL = "/fichiers-prives/"  # jamais servi tel quel
-MEDIA_LINK_MAX_AGE = int(env("MEDIA_LINK_MAX_AGE", "300"))  # secondes
+# Durée de validité d'un lien (secondes). L'accès est revérifié à chaque
+# fichier (invité connecté et confirmé) : un lien transmis à quelqu'un d'autre
+# ne sert à rien. 6 heures laissent le temps de parcourir une grande galerie
+# (les miniatures se chargent au fil du défilement, les vidéos au clic).
+MEDIA_LINK_MAX_AGE = int(env("MEDIA_LINK_MAX_AGE", str(6 * 3600)))
 
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
