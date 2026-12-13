@@ -169,3 +169,22 @@ class LegalPageTests(TestCase):
         self.assertNotContains(resp, "mailto:")
         with self.settings(CONTACT_EMAIL="donnees@exemple.ci"):
             self.assertContains(self.client.get(reverse("legal")), "mailto:donnees@exemple.ci")
+
+
+class ColumnLengthTests(TestCase):
+    """SQLite (tests locaux) ne vérifie pas les longueurs : une valeur par
+    défaut trop longue ne casse que sous PostgreSQL, en production."""
+
+    def test_generated_defaults_fit_their_column(self):
+        from django.apps import apps
+        from django.db import models
+
+        checked = 0
+        for model in apps.get_models():
+            for field in model._meta.concrete_fields:
+                if isinstance(field, models.CharField) and field.max_length and field.has_default() and callable(field.default):
+                    for _ in range(20):  # certaines générations varient en longueur
+                        value = field.default()
+                        self.assertLessEqual(len(value), field.max_length, f"{model.__name__}.{field.name} : {value!r}")
+                    checked += 1
+        self.assertGreaterEqual(checked, 3)

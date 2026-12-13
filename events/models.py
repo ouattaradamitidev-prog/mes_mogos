@@ -263,13 +263,24 @@ class EventMember(models.Model):
         return f"{self.user} — {self.get_role_display()} ({self.event})"
 
 
+# Jetons de taille fixe, sous la limite de leur colonne (40). Les valeurs par
+# défaut de secrets (64 et 43 caractères) dépassaient : PostgreSQL refusait
+# l'enregistrement, SQLite (tests locaux) ne vérifie pas les longueurs.
+def new_invite_token():
+    return secrets.token_urlsafe(24)  # 32 caractères, 192 bits
+
+
+def new_payment_reference():
+    return secrets.token_hex(16)  # 32 caractères, 128 bits
+
+
 class MemberInvite(models.Model):
     """Lien d'invitation pour un co-organisateur, un photographe ou un
     contrôleur. Le lien est à usage unique."""
 
     event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="member_invites")
     role = models.CharField(max_length=20, choices=EventMember.Role.choices)
-    token = models.CharField(max_length=40, unique=True, default=secrets.token_urlsafe)
+    token = models.CharField(max_length=40, unique=True, default=new_invite_token)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     created_at = models.DateTimeField(auto_now_add=True)
     used_by = models.ForeignKey(
@@ -404,7 +415,7 @@ class Payment(models.Model):
     amount = models.PositiveIntegerField("montant (FCFA)")
     method = models.CharField("moyen", max_length=30, blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
-    reference = models.CharField("référence interne", max_length=40, unique=True, default=secrets.token_hex)
+    reference = models.CharField("référence interne", max_length=40, unique=True, default=new_payment_reference)
     provider_reference = models.CharField("référence agrégateur", max_length=100, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     paid_at = models.DateTimeField(null=True, blank=True)
