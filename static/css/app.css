@@ -346,3 +346,8 @@ input[type=range] { width: 100%; accent-color: var(--tomato); }
 .error-page { max-width: 36rem; margin: 3rem auto; text-align: center; }
 .error-page .error-code { font-size: 4rem; font-weight: 800; line-height: 1; margin: 0 0 .5rem; color: var(--accent, #b8860b); }
 .error-page .btn { margin: .25rem; }
+
+/* Page hors ligne : liste des cartons gardés sur le téléphone */
+ul.plain { list-style: none; padding: 0; margin: .5rem 0; }
+ul.plain li { margin: .4rem 0; list-style: none; }
+ul.plain li::before { content: none; }

@@ -12,6 +12,7 @@
       <a class="btn btn-event" href="{% url 'events:my_card_file' event.slug 'png' %}">Télécharger l'image</a>
       <a class="btn" href="{% url 'events:my_card_file' event.slug 'pdf' %}">Télécharger le PDF</a>
     </div>
+    <p class="small muted">Ce carton reste sur ce téléphone : il s'affiche même sans réseau, le jour J.</p>
     {% if event.plan.qr_codes %}<p class="small muted">Présentez le QR code à l'entrée. Il ne vaut que pour : {% for c in ceremonies %}{{ c.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
   {% elif guest.status == "refuse" %}
     <h1>Merci pour votre réponse</h1>

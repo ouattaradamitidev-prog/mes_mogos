@@ -9,11 +9,13 @@
   <link rel="preload" href="{% static 'landing/fonts/archivo.woff2' %}" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="{% static 'landing/fonts/playfair.woff2' %}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  {% include "_app_head.html" %}
+  {% block manifest %}<link rel="manifest" href="{% static 'site.webmanifest' %}"><meta name="theme-color" content="#ef4a23">{% endblock %}
   {% block head %}{% endblock %}
   <script src="{% static 'vendor/htmx-2.0.4.min.js' %}" defer></script>
   <script src="{% static 'js/app.js' %}" defer></script>
 </head>
-<body class="{% block body_class %}{% endblock %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+<body class="{% block body_class %}{% endblock %}"{% if user.is_authenticated %} data-sw-url="{% url 'app_sw' %}"{% endif %} hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   {% block header %}
   <header class="topbar">
     <a class="brand" href="{% url 'home' %}">{{ PLATFORM_NAME }}</a>
@@ -24,6 +26,7 @@
         {% else %}
         <a class="nav-main" href="{% url 'events:my_invitations' %}">Mes invitations</a>
         {% endif %}
+        <button type="button" class="linklike" id="install-app" hidden>Installer l'app</button>
         <form method="post" action="{% url 'accounts:logout' %}" class="inline">{% csrf_token %}<button class="linklike">Déconnexion</button></form>
       {% else %}
         <a class="nav-main" href="{% url 'accounts:login' %}">Connexion</a>

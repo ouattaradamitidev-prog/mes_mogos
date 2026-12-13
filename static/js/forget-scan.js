@@ -1,6 +1,7 @@
 /* Chargé sur les pages vues sans être connecté (après une déconnexion, une
  * session fermée à distance ou expirée) : efface du téléphone la liste des
- * invités gardée pour le scan hors ligne et la copie de la page de scan. */
+ * invités gardée pour le scan hors ligne, la copie de la page de scan et
+ * les cartons gardés par le service worker du site. */
 (function () {
   "use strict";
   try {
@@ -11,7 +12,7 @@
   } catch (e) {}
   if (window.caches) {
     caches.keys().then(function (keys) {
-      keys.forEach(function (k) { if (k.indexOf("mesmogos-scan-") === 0) caches.delete(k); });
+      keys.forEach(function (k) { if (k.indexOf("mesmogos-scan-") === 0 || k === "mesmogos-cartes") caches.delete(k); });
     }).catch(function () {});
   }
   if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {

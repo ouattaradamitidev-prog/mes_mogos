@@ -1,0 +1,30 @@
+{% load static %}<!DOCTYPE html>
+{% comment %}Gardée sur le téléphone par le service worker : rien de personnel ici.
+La liste des cartons est lue sur le téléphone par js/offline.js.{% endcomment %}
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Hors ligne · {{ PLATFORM_NAME }}</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  {% include "_app_head.html" %}
+  <meta name="theme-color" content="#ef4a23">
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/">{{ PLATFORM_NAME }}</a></header>
+  <main class="container">
+    <div class="narrow center">
+      <h1>Vous êtes hors ligne</h1>
+      <p>Cette page a besoin du réseau. Vérifiez votre connexion, puis réessayez.</p>
+      <p><a class="btn btn-primary" href="" data-reload>Réessayer</a></p>
+      <div id="offline-cards" hidden>
+        <h2>Vos cartons sur ce téléphone</h2>
+        <p class="small muted">Ils s'affichent sans réseau, avec leur QR code.</p>
+        <ul class="plain" id="offline-card-list"></ul>
+      </div>
+    </div>
+  </main>
+  <script src="{% static 'js/offline.js' %}" defer></script>
+</body>
+</html>

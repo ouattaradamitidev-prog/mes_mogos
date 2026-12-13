@@ -1,0 +1,8 @@
+{% load static %}{% comment %}Application installable (PWA) : manifest, icônes, couleur de la barre.{% endcomment %}
+<link rel="icon" href="{% static 'pwa/favicon-32.png' %}" sizes="32x32" type="image/png">
+<link rel="icon" href="{% static 'pwa/icon-192.png' %}" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="{% static 'pwa/apple-touch-icon.png' %}">
+<meta name="apple-mobile-web-app-title" content="{{ PLATFORM_NAME }}">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">

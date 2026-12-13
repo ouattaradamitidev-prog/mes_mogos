@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Scan — {{ event.title }}{% endblock %}
-{% block head %}<link rel="manifest" href="{% static 'scan.webmanifest' %}"><meta name="theme-color" content="#111111">{% endblock %}
+{% block manifest %}<link rel="manifest" href="{% static 'scan.webmanifest' %}"><meta name="theme-color" content="#111111">{% endblock %}
 {% block body_class %}scan-page{% endblock %}
 {% block header %}{% endblock %}
 {% block footer %}{% endblock %}
