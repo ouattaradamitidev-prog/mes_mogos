@@ -19,6 +19,8 @@
 <p class="muted">Vous n'organisez encore aucun événement.</p>
 {% endif %}
 
+<p class="small muted account-links"><a href="{% url 'accounts:phone_change' %}">Changer mon numéro de téléphone</a></p>
+
 {% if invitations %}
 <h2>Mes invitations</h2>
 <ul class="list">

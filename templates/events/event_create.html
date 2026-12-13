@@ -4,7 +4,29 @@
   <h1>Nouvel événement</h1>
   <form method="post" class="form">{% csrf_token %}
     <p class="required-note">Les champs marqués <span class="req">*</span> sont obligatoires.</p>
-    {{ form.as_div }}
+    {{ form.non_field_errors }}
+    {% if form.profile_fields %}
+    <fieldset class="form-section">
+      <legend class="form-section-title">Vous, l'organisateur</legend>
+      <p class="small muted">Demandé une seule fois, à votre premier événement.</p>
+      {% for field in form.profile_fields %}
+      {% if field.name == "accept_terms" %}
+      <div class="{{ field.css_classes }} terms">
+        {{ field.errors }}
+        <label for="{{ field.id_for_label }}">{{ field }} <span>{{ field.label }}</span></label>
+      </div>
+      {% else %}
+      <div class="{{ field.css_classes }}">{{ field.as_field_group }}</div>
+      {% endif %}
+      {% endfor %}
+    </fieldset>
+    <fieldset class="form-section">
+      <legend class="form-section-title">Votre événement</legend>
+    {% endif %}
+      {% for field in form.event_fields %}
+      <div class="{{ field.css_classes }}">{{ field.as_field_group }}</div>
+      {% endfor %}
+    {% if form.profile_fields %}</fieldset>{% endif %}
     <p class="small muted">Les cérémonies habituelles seront proposées selon le type choisi ; vous pourrez les modifier.</p>
     <button class="btn btn-primary btn-block">Créer</button>
   </form>

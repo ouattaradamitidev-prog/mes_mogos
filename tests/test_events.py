@@ -77,6 +77,9 @@ class IsolationTests(TestCase):
         self.assertEqual(resp.status_code, 404)
 
 
+PROFILE = {"organizer_name": "Awa Koné", "organizer_email": "awa@example.com", "accept_terms": "on"}
+
+
 class EventCreationTests(TestCase):
     def test_default_ceremonies_by_type(self):
         user = make_user("0700000001")
@@ -85,7 +88,7 @@ class EventCreationTests(TestCase):
             reverse("events:create"),
             {"event_type": "funerailles", "title": "Obsèques de Papa", "invite_mode": "ouvert",
              "primary_color": "#333333", "secondary_color": "#eeeeee",
-             "date": FUTURE.isoformat(), "time": "09:00", "venue": "Domicile familial, Yopougon"},
+             "date": FUTURE.isoformat(), "time": "09:00", "venue": "Domicile familial, Yopougon", **PROFILE},
         )
         event = user.owned_events.get()
         # Formule gratuite : 1 cérémonie, galerie désactivée par défaut pour des funérailles.
@@ -101,15 +104,37 @@ class EventCreationTests(TestCase):
         self.client.force_login(user)
         base = {"event_type": "mariage", "title": "Mariage de Awa", "invite_mode": "ouvert",
                 "primary_color": "#333333", "secondary_color": "#eeeeee",
-                "date": FUTURE.isoformat(), "time": "10:00", "venue": "Mairie de Cocody"}
-        for field in ["date", "time", "venue", "title", "event_type"]:
+                "date": FUTURE.isoformat(), "time": "10:00", "venue": "Mairie de Cocody", **PROFILE}
+        for field in ["date", "time", "venue", "title", "event_type", "organizer_name", "organizer_email", "accept_terms"]:
             data = {**base, field: ""}
             resp = self.client.post(reverse("events:create"), data)
             self.assertEqual(resp.status_code, 200, field)
             self.assertTrue(resp.context["form"].errors.get(field), field)
         resp = self.client.post(reverse("events:create"), {**base, "date": "2020-01-01"})
         self.assertContains(resp, "La date ne peut pas être passée.")
+        resp = self.client.post(reverse("events:create"), {**base, "organizer_name": "Awa"})
+        self.assertContains(resp, "Indiquez votre prénom et votre nom.")
         self.assertFalse(user.owned_events.exists())
+        user.refresh_from_db()
+        self.assertIsNone(user.terms_accepted_at)
+
+    def test_organizer_profile_asked_once(self):
+        user = make_user("0700000001")
+        self.client.force_login(user)
+        url = reverse("events:create")
+        self.assertContains(self.client.get(url), "Vous, l'organisateur")
+        event = {"event_type": "anniversaire", "title": "Les 40 ans de Yao", "invite_mode": "ouvert",
+                 "primary_color": "#333333", "secondary_color": "#eeeeee",
+                 "date": FUTURE.isoformat(), "time": "20:00", "venue": "Maquis Le Baobab"}
+        self.client.post(url, {**event, **PROFILE, "company": "Awa Events"})
+        user.refresh_from_db()
+        self.assertEqual((user.name, user.email, user.company), ("Awa Koné", "awa@example.com", "Awa Events"))
+        self.assertIsNotNone(user.terms_accepted_at)
+        # Deuxième événement : le profil n'est plus demandé.
+        resp = self.client.get(url)
+        self.assertNotContains(resp, "Vous, l'organisateur")
+        self.client.post(url, {**event, "title": "Baptême de Léa"})
+        self.assertEqual(user.owned_events.count(), 2)
 
 
 @sms_memory

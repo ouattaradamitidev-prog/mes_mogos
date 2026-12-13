@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Changer mon numéro · {{ PLATFORM_NAME }}{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>Confirmer le nouveau numéro</h1>
+  <p class="muted">Saisissez le code à 6 chiffres envoyé au <strong>{{ phone }}</strong>.</p>
+  <form method="post" class="form">{% csrf_token %}
+    {{ form.as_div }}
+    <button class="btn btn-primary btn-block">Changer mon numéro</button>
+  </form>
+  <form method="post" action="{% url 'accounts:phone_change_resend' %}" class="center">{% csrf_token %}
+    <button class="linklike">Renvoyer le code</button> · <a href="{% url 'accounts:phone_change' %}">Saisir un autre numéro</a>
+  </form>
+</div>
+{% endblock %}

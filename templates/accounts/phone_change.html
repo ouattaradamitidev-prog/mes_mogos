@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Changer mon numéro · {{ PLATFORM_NAME }}{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>Changer mon numéro</h1>
+  <p class="small muted">Vous gardez votre compte, vos événements, vos invitations et vos cartons. Un code sera envoyé au nouveau numéro pour vérifier qu'il est bien à vous.</p>
+  <form method="post" class="form">{% csrf_token %}
+    {{ form.as_div }}
+    <button class="btn btn-primary btn-block">Recevoir le code</button>
+  </form>
+</div>
+{% endblock %}

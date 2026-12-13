@@ -182,6 +182,14 @@ input[type=range] { width: 100%; accent-color: var(--tomato); }
 .form .required > label::after, .form .required > fieldset > legend::after { content: " *"; color: var(--err); }
 .form .required-note { color: var(--muted); font-size: .85rem; margin-bottom: 1rem; }
 .form .required-note .req { color: var(--err); }
+.form .form-section { border-top: 1px solid rgba(0,0,0,.12); padding-top: 1rem; margin-bottom: 1.5rem; }
+.form .form-section-title { font-size: 1.15rem; margin-bottom: .25rem; }
+.form .form-section > p.small { margin-bottom: 1rem; }
+.form .terms label { display: flex; gap: .6rem; align-items: flex-start; text-transform: none; font-family: "Playfair"; font-variation-settings: "wght" 400, "wdth" 100, "opsz" 20; font-size: 1rem; }
+.account-links { margin-top: 2rem; }
+.form .terms label input { margin-top: .25rem; flex: none; }
+.form .terms.required label > span::after { content: " *"; color: var(--err); }
+.form .terms.required > label::after { content: none; }
 .form .helptext { display: block; color: var(--muted); font-size: .85rem; margin-top: .25rem; }
 .errorlist { color: var(--err); font-size: .9rem; list-style: none; padding: 0; margin: .25rem 0; font-variation-settings: "wght" 600, "wdth" 100, "opsz" 20; }
 .inline-form { display: flex; gap: .6rem; align-items: end; flex-wrap: wrap; }

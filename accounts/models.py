@@ -46,6 +46,11 @@ class User(AbstractBaseUser, PermissionsMixin):
     phone = models.CharField("téléphone", max_length=20, unique=True)
     name = models.CharField("nom", max_length=150, blank=True)
     email = models.EmailField("e-mail", blank=True)
+    # Profil organisateur, demandé à la création du premier événement.
+    company = models.CharField(
+        "entreprise ou organisation", max_length=150, blank=True, help_text="Pour les organisateurs professionnels."
+    )
+    terms_accepted_at = models.DateTimeField("conditions acceptées le", null=True, blank=True)
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
     date_joined = models.DateTimeField(default=timezone.now)
@@ -60,6 +65,12 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self):
         return self.name or self.phone
+
+    @property
+    def organizer_profile_complete(self):
+        from .validators import is_full_name
+
+        return bool(self.terms_accepted_at and self.email and is_full_name(self.name))
 
 
 class PhoneCode(models.Model):

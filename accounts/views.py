@@ -3,13 +3,15 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login, logout
+from django.contrib.auth.decorators import login_required
+from django.db import IntegrityError, transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from .forms import CodeForm, PhoneForm
+from .forms import CodeForm, CurrentPhoneForm, PhoneChangeForm, PhoneForm
 from .models import PhoneCode, User
 from .sms import send_sms
 
@@ -21,14 +23,20 @@ def _safe_next(request, default):
     return default
 
 
-def send_login_code(request, phone):
+def issue_code(phone, purpose="votre code"):
     """Envoie un code, sauf si le dernier a moins de OTP_RESEND_SECONDS.
     Renvoie False si l'envoi est refusé pour cause de délai."""
     last = PhoneCode.last_sent_at(phone)
     if last and last > timezone.now() - timedelta(seconds=settings.OTP_RESEND_SECONDS):
         return False
     code = PhoneCode.issue(phone)
-    send_sms(phone, f"{settings.PLATFORM_NAME} : votre code est {code}. Il expire dans 10 minutes.")
+    send_sms(phone, f"{settings.PLATFORM_NAME} : {purpose} est {code}. Il expire dans 10 minutes.")
+    return True
+
+
+def send_login_code(request, phone):
+    if not issue_code(phone):
+        return False
     request.session["login_phone"] = phone
     return True
 
@@ -80,3 +88,119 @@ def resend_code(request):
 def logout_view(request):
     logout(request)
     return redirect(settings.LOGOUT_REDIRECT_URL)
+
+
+# --- Changement de numéro --------------------------------------------------
+
+PHONE_CHANGE_KEY = "phone_change"
+# Contrôle de l'ancien numéro : valable 10 minutes, 5 erreurs au plus.
+CURRENT_OK_KEY = "phone_change_current_ok"
+CURRENT_FAILS_KEY = "phone_change_current_fails"
+CURRENT_OK_SECONDS = 600
+CURRENT_MAX_FAILS = 5
+
+
+def _current_phone_checked(request):
+    checked_at = request.session.get(CURRENT_OK_KEY)
+    return bool(checked_at) and timezone.now().timestamp() - checked_at < CURRENT_OK_SECONDS
+
+
+@login_required
+def phone_change(request):
+    """Étape 1 : l'utilisateur retape son numéro actuel (aucun code n'est
+    envoyé dessus : la puce peut être perdue). Étape 2 : il saisit son
+    nouveau numéro, qui reçoit un code de confirmation."""
+    if not _current_phone_checked(request):
+        return _check_current_phone(request)
+    form = PhoneChangeForm(request.POST or None, user=request.user)
+    if request.method == "POST" and form.is_valid():
+        phone = form.cleaned_data["phone"]
+        request.session[PHONE_CHANGE_KEY] = phone
+        if not issue_code(phone, "votre code de changement de numéro"):
+            messages.info(request, "Un code vient déjà d'être envoyé à ce numéro. Patientez une minute avant d'en redemander un.")
+        return redirect("accounts:phone_change_verify")
+    return render(request, "accounts/phone_change.html", {"form": form})
+
+
+def _check_current_phone(request):
+    fails = request.session.get(CURRENT_FAILS_KEY, 0)
+    if fails >= CURRENT_MAX_FAILS:
+        # Trop d'erreurs : on ferme la session, il faudra se reconnecter
+        # par code SMS avant de réessayer.
+        logout(request)
+        messages.error(request, "Trop d'essais. Reconnectez-vous pour changer de numéro.")
+        return redirect("accounts:login")
+    form = CurrentPhoneForm(request.POST or None, user=request.user)
+    if request.method == "POST":
+        if form.is_valid():
+            request.session[CURRENT_OK_KEY] = timezone.now().timestamp()
+            request.session.pop(CURRENT_FAILS_KEY, None)
+            return redirect("accounts:phone_change")
+        request.session[CURRENT_FAILS_KEY] = fails + 1
+    return render(request, "accounts/phone_change_current.html", {"form": form})
+
+
+@login_required
+def phone_change_verify(request):
+    """Étape 2 : le code reçu sur le nouveau numéro prouve qu'il appartient
+    bien à l'utilisateur. Le compte, ses événements et ses inscriptions
+    passent alors sur ce numéro."""
+    new_phone = request.session.get(PHONE_CHANGE_KEY)
+    if not new_phone or not _current_phone_checked(request):
+        return redirect("accounts:phone_change")
+    form = CodeForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        if PhoneCode.verify(new_phone, form.cleaned_data["code"]):
+            old_phone = request.user.phone
+            if apply_phone_change(request.user, new_phone):
+                for key in (PHONE_CHANGE_KEY, CURRENT_OK_KEY):
+                    request.session.pop(key, None)
+                send_sms(
+                    old_phone,
+                    f"{settings.PLATFORM_NAME} : le numéro de votre compte a été remplacé. "
+                    "Si vous n'êtes pas à l'origine de ce changement, contactez le support.",
+                )
+                messages.success(request, "Votre numéro a été changé. Utilisez désormais le nouveau pour vous connecter.")
+                return redirect(settings.LOGIN_REDIRECT_URL)
+            request.session.pop(PHONE_CHANGE_KEY, None)
+            messages.error(request, "Ce numéro vient d'être utilisé par un autre compte.")
+            return redirect("accounts:phone_change")
+        form.add_error("code", "Code incorrect ou expiré.")
+    return render(request, "accounts/phone_change_verify.html", {"form": form, "phone": new_phone})
+
+
+@login_required
+@require_POST
+def phone_change_resend(request):
+    new_phone = request.session.get(PHONE_CHANGE_KEY)
+    if not new_phone:
+        return redirect("accounts:phone_change")
+    if issue_code(new_phone, "votre code de changement de numéro"):
+        messages.success(request, "Nouveau code envoyé.")
+    else:
+        messages.info(request, "Patientez une minute avant de demander un nouveau code.")
+    return redirect("accounts:phone_change_verify")
+
+
+def apply_phone_change(user, new_phone):
+    """Remplace le numéro du compte et celui de ses inscriptions. Renvoie
+    False si le numéro a été pris entre-temps par un autre compte."""
+    from events.models import Guest
+
+    try:
+        with transaction.atomic():
+            if User.objects.filter(phone=new_phone).exclude(pk=user.pk).exists():
+                return False
+            user.phone = new_phone
+            user.save(update_fields=["phone"])
+            # Les rappels et SMS d'un événement partent vers Guest.phone :
+            # on le met à jour partout, sauf si l'organisateur de cet
+            # événement a déjà ajouté le nouveau numéro sur sa liste (il
+            # restera alors deux lignes, à fusionner à la main).
+            for guest in Guest.objects.filter(user=user).exclude(phone=new_phone):
+                if not Guest.objects.filter(event_id=guest.event_id, phone=new_phone).exists():
+                    guest.phone = new_phone
+                    guest.save(update_fields=["phone"])
+    except IntegrityError:
+        return False
+    return True

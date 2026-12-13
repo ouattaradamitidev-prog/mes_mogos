@@ -1,8 +1,12 @@
 from django import forms
 from django.core.exceptions import ValidationError
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.text import slugify
 
 from accounts.phone import normalize_phone
+from accounts.validators import clean_full_name
 
 from .models import RESERVED_SLUGS, CardTemplate, Ceremony, Event, EventMember, EventType, Guest
 
@@ -52,14 +56,72 @@ class EventCreateForm(forms.ModelForm):
         labels = {"title": "Nom de l'événement"}
         help_texts = {"title": "Par exemple : Mariage d'Awa et Yao"}
 
-    def __init__(self, *args, **kwargs):
+    # Profil organisateur : ajouté seulement tant qu'il est incomplet,
+    # c'est-à-dire en pratique au premier événement.
+    PROFILE_FIELDS = ["organizer_name", "organizer_email", "company", "accept_terms"]
+
+    def __init__(self, *args, user, **kwargs):
         kwargs.setdefault("label_suffix", "")  # l'astérisque suit le libellé
         super().__init__(*args, **kwargs)
+        self.user = user
         # Pas de fausse option « Choisir une option » cochée d'avance :
         # l'organisateur doit choisir le type lui-même.
         self.fields["event_type"].choices = EventType.choices
-        # Ordre d'affichage : le quoi, le quand, le où, puis le reste.
-        self.order_fields(["event_type", "title", "date", "time", "venue"])
+        if not user.organizer_profile_complete:
+            self.fields["organizer_name"] = forms.CharField(
+                label="Votre nom complet", max_length=150, initial=user.name, help_text="Prénom et nom."
+            )
+            self.fields["organizer_email"] = forms.EmailField(
+                label="Votre e-mail",
+                initial=user.email,
+                help_text="Pour vos reçus de paiement et le support.",
+                widget=forms.EmailInput(attrs={"autocomplete": "email"}),
+            )
+            self.fields["company"] = forms.CharField(
+                label="Entreprise ou organisation",
+                max_length=150,
+                required=False,
+                initial=user.company,
+                help_text="Facultatif : si vous organisez pour une entreprise ou à titre professionnel.",
+            )
+            if user.terms_accepted_at is None:
+                self.fields["accept_terms"] = forms.BooleanField(
+                    label=format_html(
+                        'J\'accepte les <a href="{}" target="_blank" rel="noopener">conditions d\'utilisation '
+                        "et la politique de données personnelles</a>",
+                        reverse("legal"),
+                    ),
+                    error_messages={"required": "Vous devez accepter les conditions pour créer un événement."},
+                )
+        # Ordre d'affichage : l'organisateur, puis le quoi, le quand, le où.
+        self.order_fields(self.PROFILE_FIELDS + ["event_type", "title", "date", "time", "venue"])
+
+    @property
+    def profile_fields(self):
+        return [self[name] for name in self.PROFILE_FIELDS if name in self.fields]
+
+    @property
+    def event_fields(self):
+        return [self[name] for name in self.fields if name not in self.PROFILE_FIELDS]
+
+    def clean_organizer_name(self):
+        return clean_full_name(self.cleaned_data["organizer_name"])
+
+    def event_data(self):
+        """Données à passer à create_event() : sans le profil."""
+        return {k: v for k, v in self.cleaned_data.items() if k not in self.PROFILE_FIELDS}
+
+    def save_profile(self):
+        user, data, changed = self.user, self.cleaned_data, []
+        for field, key in [("name", "organizer_name"), ("email", "organizer_email"), ("company", "company")]:
+            if key in data and getattr(user, field) != data[key]:
+                setattr(user, field, data[key].strip())
+                changed.append(field)
+        if data.get("accept_terms") and user.terms_accepted_at is None:
+            user.terms_accepted_at = timezone.now()
+            changed.append("terms_accepted_at")
+        if changed:
+            user.save(update_fields=changed)
 
     def clean_title(self):
         title = self.cleaned_data["title"].strip()
@@ -216,11 +278,7 @@ class GuestRegistrationForm(forms.Form):
             del self.fields["menu"]
 
     def clean_name(self):
-        name = " ".join(self.cleaned_data["name"].split())
-        words = [w for w in name.replace("-", " ").split() if sum(ch.isalpha() for ch in w) >= 2]
-        if len(words) < 2:
-            raise ValidationError("Indiquez votre prénom et votre nom.")
-        return name
+        return clean_full_name(self.cleaned_data["name"])
 
     def clean(self):
         data = super().clean()

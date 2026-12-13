@@ -46,9 +46,11 @@ def dashboard(request):
 
 @login_required
 def event_create(request):
-    form = EventCreateForm(request.POST or None)
+    form = EventCreateForm(request.POST or None, user=request.user)
     if request.method == "POST" and form.is_valid():
-        event = create_event(request.user, form.cleaned_data)
+        with transaction.atomic():
+            form.save_profile()
+            event = create_event(request.user, form.event_data())
         messages.success(request, "Événement créé. Vérifiez les cérémonies proposées, puis partagez le lien.")
         return redirect("events:ceremonies", event.slug)
     return render(request, "events/event_create.html", {"form": form})

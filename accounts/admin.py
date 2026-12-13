@@ -7,11 +7,11 @@ from .models import PhoneCode, User
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
     ordering = ["-date_joined"]
-    list_display = ["phone", "name", "email", "is_staff", "date_joined"]
+    list_display = ["phone", "name", "email", "company", "terms_accepted_at", "is_staff", "date_joined"]
     search_fields = ["phone", "name", "email"]
     fieldsets = (
         (None, {"fields": ("phone", "password")}),
-        ("Profil", {"fields": ("name", "email")}),
+        ("Profil", {"fields": ("name", "email", "company", "terms_accepted_at")}),
         ("Droits", {"fields": ("is_active", "is_staff", "is_superuser", "groups", "user_permissions")}),
     )
     add_fieldsets = ((None, {"classes": ("wide",), "fields": ("phone", "name", "password1", "password2")}),)
