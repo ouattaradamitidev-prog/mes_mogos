@@ -365,7 +365,7 @@ def card_response(guest, fmt):
 @login_required
 def members(request, slug):
     event = get_event_for_role(request.user, slug, MANAGE)
-    form = MemberInviteForm(request.POST or None)
+    form = MemberInviteForm(request.POST or None, plan=event.plan)
     if request.method == "POST":
         if "remove" in request.POST:
             member = get_object_or_404(EventMember, pk=request.POST["remove"], event=event)
@@ -395,6 +395,9 @@ def accept_invite(request, token):
     invite = get_object_or_404(MemberInvite.objects.select_related("event"), token=token)
     if invite.used_at and invite.used_by_id != request.user.id:
         messages.error(request, "Ce lien a déjà été utilisé.")
+        return redirect("events:dashboard")
+    if not invite.event.plan.allows_role(invite.role):
+        messages.error(request, "Ce rôle n'est pas inclus dans la formule de cet événement.")
         return redirect("events:dashboard")
     if request.method == "POST":
         EventMember.objects.get_or_create(event=invite.event, user=request.user, role=invite.role)

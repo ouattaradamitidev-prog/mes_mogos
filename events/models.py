@@ -76,6 +76,15 @@ class Plan(models.Model):
     def free(cls):
         return cls.objects.get(code="decouverte")
 
+    def allows_role(self, role):
+        """Rôles d'équipe ouverts par la formule : un photographe n'a rien à
+        faire sans galerie, un contrôleur rien sans QR codes."""
+        if role == "photographe":
+            return self.gallery
+        if role == "controleur":
+            return self.qr_codes
+        return True
+
 
 class CardTemplate(models.Model):
     name = models.CharField("nom", max_length=80)
@@ -378,5 +387,9 @@ class Payment(models.Model):
         self.paid_at = timezone.now()
         self.provider_reference = provider_reference or self.provider_reference
         self.save(update_fields=["status", "paid_at", "provider_reference"])
-        self.event.plan = self.plan
-        self.event.save(update_fields=["plan"])
+        # Un paiement confirmé tard pour une formule inférieure ne doit pas
+        # faire perdre une formule supérieure déjà payée.
+        event = Event.objects.select_related("plan").get(pk=self.event_id)
+        if self.plan.price > event.plan.price:
+            event.plan = self.plan
+            event.save(update_fields=["plan"])

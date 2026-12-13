@@ -182,8 +182,9 @@ class EventSettingsForm(forms.ModelForm):
         )
         self.fields["card_template"].empty_label = "Modèle par défaut"
         if not event.plan.custom_slug:
-            self.fields["slug"].disabled = True
-            self.fields["slug"].help_text = "Adresse personnalisée disponible avec la formule Prestige."
+            del self.fields["slug"]
+        if not event.plan.gallery:
+            del self.fields["gallery_enabled"]
 
     def clean_slug(self):
         slug = slugify(self.cleaned_data["slug"])
@@ -368,6 +369,10 @@ class BulkGuestForm(forms.Form):
 class MemberInviteForm(forms.Form):
     role = forms.ChoiceField(label="Rôle", choices=EventMember.Role.choices)
 
+    def __init__(self, *args, plan, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["role"].choices = [(v, l) for v, l in EventMember.Role.choices if plan.allows_role(v)]
+
 
 
 class CustomCardUploadForm(forms.ModelForm):
@@ -421,3 +426,9 @@ class CardPlacementForm(forms.ModelForm):
             "name_color": ColorInput,
         }
         labels = {"qr_size": "Taille du QR code", "name_size": "Taille du nom"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.instance.plan.qr_codes:
+            for name in ("qr_x", "qr_y", "qr_size"):
+                del self.fields[name]

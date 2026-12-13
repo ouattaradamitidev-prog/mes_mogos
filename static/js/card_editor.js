@@ -15,9 +15,11 @@
   function layout() {
     var w = img.clientWidth;
     if (!w) return;
-    var side = w * num("qr_size") / 100;
-    qr.style.width = qr.style.height = side + "px";
-    place(qr, "qr_x", "qr_y");
+    if (qr) { // absent si la formule n'inclut pas les QR codes
+      var side = w * num("qr_size") / 100;
+      qr.style.width = qr.style.height = side + "px";
+      place(qr, "qr_x", "qr_y");
+    }
     var show = field("print_guest_name").checked;
     name.style.display = show ? "" : "none";
     name.style.fontSize = (w * num("name_size") / 100) + "px";
@@ -53,7 +55,7 @@
     });
   }
 
-  drag(qr);
+  if (qr) drag(qr);
   drag(name);
   form.addEventListener("input", layout);
   window.addEventListener("resize", layout);

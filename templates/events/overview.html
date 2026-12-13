@@ -29,10 +29,10 @@
 <section class="card">
   <h2>Par cérémonie</h2>
   <table class="table">
-    <thead><tr><th>Cérémonie</th><th>Date</th><th>Invités</th><th>Personnes</th><th>Arrivés</th></tr></thead>
+    <thead><tr><th>Cérémonie</th><th>Date</th><th>Invités</th><th>Personnes</th>{% if event.plan.qr_codes %}<th>Arrivés</th>{% endif %}</tr></thead>
     <tbody>
     {% for row in per_ceremony %}
-      <tr><td>{{ row.ceremony.name }}</td><td>{{ row.ceremony.date|date:"j M Y"|default:"—" }}</td><td>{{ row.guests }}</td><td>{{ row.people }}</td><td>{{ row.arrived }}</td></tr>
+      <tr><td>{{ row.ceremony.name }}</td><td>{{ row.ceremony.date|date:"j M Y"|default:"—" }}</td><td>{{ row.guests }}</td><td>{{ row.people }}</td>{% if event.plan.qr_codes %}<td>{{ row.arrived }}</td>{% endif %}</tr>
     {% endfor %}
     </tbody>
   </table>
