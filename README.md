@@ -18,8 +18,8 @@ py -m venv .venv
 ```
 
 - Démo : http://localhost:8000/mariage-awa-et-yao/
-- Organisateur de démo : `07 00 00 00 01`. En local, les codes SMS s'affichent dans
-  le terminal du serveur.
+- Organisateur de démo : `07 00 00 00 01`. En local, les codes SMS **et les e-mails**
+  s'affichent dans le terminal du serveur.
 - Admin de l'équipe : `/equipe-root/` (créer un compte avec `manage.py createsuperuser`).
 - Tests : `.venv\Scripts\python manage.py test tests`
 
@@ -27,47 +27,60 @@ py -m venv .venv
 
 | Module | État |
 |---|---|
-| Comptes | Connexion par code SMS (code haché, 5 essais, expiration 10 min, renvoi limité) |
-| Événement | Création guidée, 5 types, cérémonies par défaut selon le type, adresse `/<slug>/`, couleurs, couverture, vocabulaire adapté aux funérailles |
+| Comptes | Un compte = un numéro. Connexion par code SMS (code haché, 5 essais, expiration 10 min, renvoi limité) ; chaque code a un usage (connexion, changement de numéro, récupération, e-mail) et n'est pas interchangeable |
+| Profil organisateur | Au premier événement : nom complet, e-mail, acceptation des conditions (date enregistrée), entreprise facultative ; demandé une seule fois |
+| Adresse e-mail | Confirmée par code (`/compte/email/`), envoyé au premier événement ; correction d'une adresse mal saisie ; rappel sur le tableau de bord tant qu'elle n'est pas confirmée |
+| Changement de numéro | `/compte/numero/` : l'utilisateur connecté retape son numéro actuel (sans code, 5 erreurs au plus, accès 10 min), puis confirme le nouveau par SMS ; compte, événements et inscriptions suivent ; l'ancien numéro est prévenu |
+| Récupération du compte | `/compte/recuperation/`, pour qui a perdu son numéro et sa session : code envoyé à l'e-mail **confirmé** du compte, puis nouveau numéro confirmé par SMS ; même réponse qu'un compte existe ou non ; comptes de l'équipe exclus |
+| Espaces séparés | Tableau de bord `/tableau/` réservé aux organisateurs, photographes et contrôleurs ; un invité arrive sur « Mes invitations » (`/compte/invitations/`) |
+| Événement | Création guidée avec type, nom, date, heure et lieu obligatoires (date passée refusée), 5 types, cérémonies par défaut selon le type, adresse `/<slug>/`, couleurs, couverture, vocabulaire adapté aux funérailles |
 | Page publique | Programme, lieux avec lien Google Maps, mot des organisateurs, compte à rebours |
 | Invitations | Lien ouvert ou « sur liste » ; partage WhatsApp en un clic |
-| Inscription | Nom, téléphone, présence, accompagnants, cérémonies, menu ; vérification SMS ; SMS de confirmation |
+| Inscription | Nom complet (prénom et nom), téléphone, présence, nombre d'accompagnants et cérémonies obligatoires si l'invité vient, menu ; vérification SMS ; SMS de confirmation |
 | Carton | PNG et PDF générés côté serveur (Pillow), 11 modèles en 4 styles (chic, pagne, festif, sobre), QR code signé sans donnée personnelle |
 | Carton personnel | L'organisateur envoie son propre carton (JPG, PNG, WEBP), place le QR code et le nom par glisser-déposer, voit un aperçu ; chaque invité télécharge ce carton avec son QR code et son nom |
 | Tableau de bord | Confirmés / en attente / refusés, personnes attendues par cérémonie, export Excel, ajout manuel et import d'invités |
 | Équipe | Co-organisateur, photographe, contrôleur d'entrée invités par lien à usage unique, droits séparés |
 | Contrôle à l'entrée | Page de scan (caméra du navigateur), vert / orange / rouge, liste gardée hors ligne, synchronisation au retour du réseau |
 | Galerie | Dépôt par glisser-déposer avec nouvel essai automatique, albums par cérémonie, versions allégées, filigrane optionnel, masquage puis publication, SMS « les photos sont en ligne », liens signés qui expirent, ZIP pour l'organisateur |
-| Formules | Découverte, Essentiel, Premium, Prestige ; limites appliquées (invités, cérémonies, QR, galerie, vidéo, stockage, adresse personnalisée, mention de la plateforme) |
+| Formules | Découverte, Essentiel, Premium, Prestige ; limites appliquées (invités, cérémonies, QR, galerie, vidéo, stockage, adresse personnalisée, mention de la plateforme). La limite d'invités tient même avec des inscriptions simultanées (verrou sur l'événement) et s'applique aussi aux confirmations faites par l'organisateur |
 | Tâches | `send_reminders` (rappel la veille), `purge_expired` (fin de conservation, anonymisation) |
 
 Sécurité : chaque vue passe par `events/permissions.py::get_event_for_role`, qui
 renvoie 404 dès qu'un utilisateur n'a pas de rôle sur l'événement (règle n° 1).
 Les tests `tests/test_events.py::IsolationTests` le vérifient.
 
+Support : un utilisateur sans e-mail confirmé qui a perdu son numéro passe par
+l'équipe, qui change le numéro dans l'admin (`/equipe-root/`) après avoir vérifié
+son identité.
+
 ## Ce qu'il reste à brancher avant la production
 
 1. **SMS / WhatsApp** : écrire le backend du fournisseur dans `accounts/sms.py`.
-2. **Paiement** : backend CinetPay, PayDunya ou Hub2 dans `events/payments.py`
+2. **E-mails** : choisir un fournisseur SMTP et renseigner les variables `EMAIL_*`
+   (voir `.env.example`). Sans cela, les codes de confirmation et de récupération
+   ne partent pas.
+3. **Paiement** : backend CinetPay, PayDunya ou Hub2 dans `events/payments.py`
    (le backend `fake` est refusé quand `DEBUG=false`). Vérifier chaque webhook
    auprès de l'API de l'agrégateur.
-3. **Stockage des médias** : `django-storages` vers Cloudflare R2 ou Backblaze B2,
+4. **Stockage des médias** : `django-storages` vers Cloudflare R2 ou Backblaze B2,
    plus un CDN.
-4. **Celery + Redis** : sortir des requêtes la génération des cartons, des miniatures,
+5. **Celery + Redis** : sortir des requêtes la génération des cartons, des miniatures,
    la conversion des vidéos (FFmpeg) et l'envoi des SMS ; planifier
    `send_reminders` et `purge_expired`.
-5. **Hébergement** : Docker sur VPS, PostgreSQL (variables `POSTGRES_*`),
-   gunicorn, `collectstatic`.
-6. Héberger HTMX et jsQR localement (aujourd'hui chargés depuis un CDN) et ajouter
+6. **Hébergement** : Docker sur VPS, PostgreSQL (variables `POSTGRES_*`),
+   gunicorn, `collectstatic`, `migrate` à chaque déploiement.
+7. Héberger HTMX et jsQR localement (aujourd'hui chargés depuis un CDN) et ajouter
    un service worker pour que la page de scan s'ouvre sans réseau.
-7. Polices du carton : déposer les fichiers `.ttf` (ex. Playfair Display, Inter)
+8. Polices du carton : déposer les fichiers `.ttf` (ex. Playfair Display, Inter)
    dans `static/fonts/`.
-8. Faire valider les textes légaux et la déclaration ARTCI.
+9. Faire valider les textes légaux et la déclaration ARTCI.
 
 ## Arborescence
 
 ```
-accounts/   utilisateur par téléphone, codes SMS
+accounts/   utilisateur par téléphone, codes, changement de numéro,
+            confirmation de l'e-mail (email_check.py), récupération (recovery.py)
 events/     événements, cérémonies, invités, cartons, scan, formules, paiement
 gallery/    albums, médias, dépôt, consultation
 templates/  pages HTML
