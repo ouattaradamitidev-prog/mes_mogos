@@ -19,11 +19,13 @@ from events.models import Guest
 from events.permissions import MANAGE, UPLOAD, get_event_for_role, guest_for, roles_for
 from events.services import notify_gallery_published
 
-from .images import build_variants, is_image
+from .images import SAFE_TYPES, build_variants, detect_media
 from .models import Album, Media
 
 LINK_SALT = "mesmogos.media-link"
-VIDEO_TYPES = {"video/mp4", "video/quicktime", "video/webm", "video/x-m4v"}
+# Les médias sont servis depuis le domaine du site : on interdit au
+# navigateur d'en exécuter quoi que ce soit, même un fichier mal reconnu.
+MEDIA_CSP = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox"
 
 
 def add_months(dt, months):
@@ -104,18 +106,21 @@ def upload_file(request, slug):
     if limit and _used_bytes(event) + f.size > limit:
         return JsonResponse({"error": "Espace de stockage de la formule épuisé."}, status=413)
 
-    content_type = (f.content_type or mimetypes.guess_type(f.name)[0] or "").lower()
-    if content_type in VIDEO_TYPES:
+    # Type reconnu d'après le contenu, jamais d'après le nom ou le navigateur :
+    # un « .html » annoncé comme vidéo est refusé.
+    detected = detect_media(f)
+    if detected is None:
+        return JsonResponse({"error": "Format non reconnu (photos JPG, PNG, WEBP ; vidéos MP4, MOV, WEBM)."}, status=415)
+    kind_name, ext = detected
+    if kind_name == "video":
         if not event.plan.video:
             return JsonResponse({"error": "Les vidéos ne sont pas incluses dans cette formule."}, status=403)
         kind = Media.Kind.VIDEO
-    elif is_image(f):
-        kind = Media.Kind.PHOTO
     else:
-        return JsonResponse({"error": "Format non reconnu."}, status=415)
+        kind = Media.Kind.PHOTO
 
     media = Media(album=album, kind=kind, original_name=f.name[:255], size=f.size, uploaded_by=request.user)
-    media.original.save(f.name, f, save=False)
+    media.original.save(f"media.{ext}", f, save=False)  # extension imposée par le type reconnu
     if kind == Media.Kind.PHOTO:
         watermark = request.user.name if request.POST.get("watermark") == "1" else ""
         build_variants(media, watermark)
@@ -224,8 +229,17 @@ def media_file(request, token):
     field = {"thumb": media.thumb, "web": media.web, "original": media.original}.get(variant)
     if not field:
         raise Http404
-    as_attachment = variant == "original" and request.GET.get("dl") == "1"
-    resp = FileResponse(field.open("rb"), as_attachment=as_attachment, filename=media.original_name or None)
+    content_type = mimetypes.guess_type(field.name)[0]
+    safe = content_type in SAFE_TYPES
+    # Un ancien fichier au type inattendu n'est jamais affiché : téléchargé.
+    as_attachment = not safe or (variant == "original" and request.GET.get("dl") == "1")
+    resp = FileResponse(
+        field.open("rb"),
+        as_attachment=as_attachment,
+        filename=media.original_name or None,
+        content_type=content_type if safe else "application/octet-stream",
+    )
     resp["Cache-Control"] = "private, max-age=300"
     resp["X-Robots-Tag"] = "noindex"
+    resp["Content-Security-Policy"] = MEDIA_CSP
     return resp

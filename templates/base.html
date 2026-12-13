@@ -44,5 +44,6 @@
   </footer>
   {% endblock %}
   {% block scripts %}{% endblock %}
+  {% if not user.is_authenticated %}<script src="{% static 'js/forget-scan.js' %}" defer></script>{% endif %}
 </body>
 </html>

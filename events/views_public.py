@@ -70,9 +70,11 @@ def register(request, slug):
                 return redirect("events:my_card", slug)
         else:
             phone = data["phone"]
-            if event.invite_mode == Event.InviteMode.LIST and not event.guests.filter(phone=phone).exists():
-                form.add_error("phone", "Ce numéro n'est pas sur la liste des invités. Contactez l'organisateur.")
-            elif (status := send_login_code(request, phone)) not in (limits.OK, limits.TOO_SOON):
+            # Mode « sur liste » : on ne dit PAS ici si le numéro est invité
+            # (sinon n'importe qui pourrait tester des numéros). Le code part
+            # dans tous les cas ; seul le titulaire du numéro, une fois le
+            # code saisi, apprend s'il est sur la liste (register_finish).
+            if (status := send_login_code(request, phone)) not in (limits.OK, limits.TOO_SOON):
                 form.add_error("phone", limits.MESSAGES[status])
             else:
                 request.session[PENDING_KEY] = {

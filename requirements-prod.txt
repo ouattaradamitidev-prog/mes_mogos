@@ -1,0 +1,4 @@
+# Dépendances supplémentaires du serveur de production (en plus de requirements.txt).
+-r requirements.txt
+gunicorn>=23,<24
+psycopg[binary]>=3.2,<4

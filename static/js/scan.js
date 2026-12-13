@@ -45,9 +45,27 @@
     }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
   }
 
+  // Accès retiré ou session fermée : la liste des invités ne reste pas sur
+  // le téléphone.
+  function forget(message) {
+    localStorage.removeItem(KEY);
+    localStorage.removeItem(QKEY);
+    data = null; queue = [];
+    els.status.textContent = message;
+    els.result.className = "result red";
+    els.result.textContent = message;
+  }
+
   function loadList() {
     return fetch(app.dataset.dataUrl, { credentials: "same-origin" })
-      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (r) {
+        if (r.status === 403 || r.status === 404 || r.redirected) {
+          forget("Accès au scan retiré ou session fermée : liste effacée de ce téléphone.");
+          throw new Error("acces");
+        }
+        if (!r.ok) throw new Error(r.status);
+        return r.json();
+      })
       .then(function (fresh) {
         // Conserver les arrivées locales pas encore synchronisées.
         queue.forEach(function (s) {
@@ -56,7 +74,7 @@
         });
         data = fresh; save();
       })
-      .catch(function () { save(); });
+      .catch(function (e) { if (e.message !== "acces") save(); });
   }
 
   function sync() {

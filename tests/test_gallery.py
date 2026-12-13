@@ -98,3 +98,58 @@ class GalleryTests(TestCase):
         self.client.force_login(self.photographer)
         with override_settings(MEDIA_LINK_MAX_AGE=-1):
             self.assertEqual(self.client.get(url).status_code, 404)
+
+
+@override_settings(MEDIA_ROOT=TMP, SMS_BACKEND="memory")
+class UploadSafetyTests(TestCase):
+    """Un fichier déposé n'est accepté et servi que d'après son contenu réel."""
+
+    def setUp(self):
+        owner = make_user("0700000001")
+        self.event = make_event(owner, plan="prestige")  # vidéos incluses
+        self.photographer = make_user("0700000002", "Studio Lumière")
+        EventMember.objects.create(event=self.event, user=self.photographer, role="photographe")
+        self.client.force_login(self.photographer)
+        self.client.get(reverse("gallery:upload", args=[self.event.slug]))
+        self.album = self.event.albums.first()
+
+    def send(self, name, content, content_type):
+        f = SimpleUploadedFile(name, content, content_type=content_type)
+        return self.client.post(reverse("gallery:upload_file", args=[self.event.slug]), {"album": self.album.pk, "file": f})
+
+    def test_html_announced_as_video_is_refused(self):
+        resp = self.send("piege.html", b"<html><script>alert(document.cookie)</script></html>", "video/mp4")
+        self.assertEqual(resp.status_code, 415)
+        self.assertEqual(Media.objects.count(), 0)
+
+    def test_real_video_is_stored_with_its_true_extension(self):
+        mp4 = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2" + b"\x00" * 64
+        resp = self.send("piege.html", mp4, "text/html")  # nom et type annoncé trompeurs
+        self.assertEqual(resp.status_code, 200)
+        media = Media.objects.get()
+        self.assertEqual(media.kind, Media.Kind.VIDEO)
+        self.assertTrue(media.original.name.endswith(".mp4"))
+
+    def test_photo_extension_comes_from_its_content(self):
+        buf = io.BytesIO()
+        Image.new("RGB", (800, 600)).save(buf, "PNG")
+        self.assertEqual(self.send("photo.html", buf.getvalue(), "image/png").status_code, 200)
+        self.assertTrue(Media.objects.get().original.name.endswith(".png"))
+
+    def test_media_served_with_safe_headers(self):
+        self.send("photo.jpg", jpeg().read(), "image/jpeg")
+        media = Media.objects.get()
+        from gallery.views import media_url
+
+        resp = self.client.get(media_url(media, "original"))
+        resp.close()
+        self.assertEqual(resp["Content-Type"], "image/jpeg")
+        self.assertIn("sandbox", resp["Content-Security-Policy"])
+        # Un ancien fichier au type inattendu est téléchargé, jamais affiché.
+        shutil.copy(media.original.path, media.original.path.replace(".jpg", ".html"))
+        Media.objects.filter(pk=media.pk).update(original=media.original.name.replace(".jpg", ".html"))
+        media.refresh_from_db()
+        resp = self.client.get(media_url(media, "original"))
+        resp.close()
+        self.assertEqual(resp["Content-Type"], "application/octet-stream")
+        self.assertTrue(resp["Content-Disposition"].startswith("attachment"))

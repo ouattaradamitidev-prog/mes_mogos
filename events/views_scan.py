@@ -118,9 +118,14 @@ def _check(request, event, payload, ceremony, scanned_at=None):
     result = scan_result(guest, ceremony)
     link = result.pop("_link", None)
     if link is not None:
-        link.arrived_at = scanned_at or timezone.now()
-        link.scanned_by = request.user
-        link.save(update_fields=["arrived_at", "scanned_by"])
+        # Mise à jour conditionnelle : si deux contrôleurs scannent le même
+        # carton au même instant, un seul obtient « Bienvenue ».
+        claimed = GuestCeremony.objects.filter(pk=link.pk, arrived_at__isnull=True).update(
+            arrived_at=scanned_at or timezone.now(), scanned_by=request.user
+        )
+        if not claimed:
+            result = scan_result(guest, ceremony)
+            result.pop("_link", None)
     return result
 
 

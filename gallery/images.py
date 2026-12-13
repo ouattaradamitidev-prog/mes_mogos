@@ -37,12 +37,39 @@ def build_variants(media, watermark=""):
     media.thumb.save("thumb.jpg", _resized(img, THUMB_SIZE), save=False)
 
 
-def is_image(uploaded):
+# Formats acceptés, reconnus d'après le contenu du fichier (jamais d'après son
+# nom ni le type annoncé par le navigateur) : extension et type servis.
+IMAGE_FORMATS = {"JPEG": ("jpg", "image/jpeg"), "PNG": ("png", "image/png"), "WEBP": ("webp", "image/webp"), "GIF": ("gif", "image/gif")}
+VIDEO_FORMATS = {"mp4": "video/mp4", "mov": "video/quicktime", "m4v": "video/x-m4v", "webm": "video/webm"}
+SAFE_TYPES = {mime for _, mime in IMAGE_FORMATS.values()} | set(VIDEO_FORMATS.values())
+
+
+def detect_media(uploaded):
+    """Renvoie ("photo" | "video", extension) d'après les premiers octets du
+    fichier, ou None si ce n'est ni une photo ni une vidéo acceptée."""
     try:
-        with Image.open(uploaded) as img:
-            img.verify()
-        return True
-    except Exception:
-        return False
+        head = uploaded.read(16)
     finally:
         uploaded.seek(0)
+    if len(head) >= 12 and head[4:8] == b"ftyp":  # MP4, MOV, M4V (conteneur ISO)
+        brand = head[8:12]
+        if brand == b"qt  ":
+            return "video", "mov"
+        if brand.startswith(b"M4V"):
+            return "video", "m4v"
+        if brand[:3] in (b"hei", b"mif", b"avi"):  # HEIC/AVIF : images, non gérées ici
+            return None
+        return "video", "mp4"
+    if head.startswith(b"\x1a\x45\xdf\xa3"):  # WebM (Matroska)
+        return "video", "webm"
+    try:
+        with Image.open(uploaded) as img:
+            fmt = img.format
+            img.verify()
+    except Exception:
+        return None
+    finally:
+        uploaded.seek(0)
+    if fmt in IMAGE_FORMATS:
+        return "photo", IMAGE_FORMATS[fmt][0]
+    return None

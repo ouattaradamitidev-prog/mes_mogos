@@ -1,8 +1,9 @@
 import json
 from datetime import date, timedelta
 
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.sms import MemoryBackend
 from events.models import EventMember, Guest, GuestCeremony
@@ -167,15 +168,20 @@ class RegistrationTests(TestCase):
         # SMS de confirmation envoyé.
         self.assertTrue(any("confirmée" in m for _, m in MemoryBackend.outbox))
 
-    def test_list_mode_refuses_unknown_numbers_without_sending_sms(self):
+    def test_list_mode_does_not_reveal_who_is_invited(self):
         self.event.invite_mode = "liste"
         self.event.save()
-        self.client.post(
-            reverse("events:register", args=[self.event.slug]),
-            {"name": "Inconnu Koné", "phone": "0500000011", "attending": "oui", "companions": 0, "ceremonies": [self.reception.pk]},
-        )
-        self.assertEqual(MemoryBackend.outbox, [])
-        self.assertFalse(Guest.objects.exists())
+        Guest.objects.create(event=self.event, name="Tantie", phone="+2250500000012", added_by_organizer=True)
+        url = reverse("events:register", args=[self.event.slug])
+        form = {"name": "Inconnu Koné", "attending": "oui", "companions": 0, "ceremonies": [self.reception.pk]}
+        # Invité ou pas, la réponse avant le code est la même.
+        unknown = Client().post(url, {**form, "phone": "0500000011"})
+        known = Client().post(url, {**form, "phone": "0500000012"})
+        self.assertEqual((unknown.status_code, unknown["Location"]), (known.status_code, known["Location"]))
+        # Seul le titulaire du numéro, après le code, apprend qu'il n'est pas invité.
+        resp = self._register(phone="0500000011")
+        self.assertContains(resp, "pas sur la liste des invités")
+        self.assertFalse(Guest.objects.filter(phone="+2250500000011").exists())
 
     def test_list_mode_claims_organizer_entry_and_keeps_its_ceremonies(self):
         self.event.invite_mode = "liste"
@@ -274,6 +280,26 @@ class ScanTests(TestCase):
         self.assertEqual(self.scan(self.guest.qr_token, self.reception)["color"], "red")  # non signé
         self.assertEqual(self.scan(self.guest.qr_token + ":faux", self.reception)["color"], "red")
         self.assertEqual(self.scan("n'importe quoi", self.reception)["color"], "red")
+
+    def test_simultaneous_scans_only_one_welcome(self):
+        """Deux contrôleurs lisent le même carton au même instant : le
+        second, qui a vu l'invité « pas encore arrivé », reçoit « déjà scanné »."""
+        from unittest import mock
+
+        from events import views_scan
+
+        real = views_scan.scan_result
+        stale = real(self.guest, self.reception)  # lu avant l'arrivée enregistrée par l'autre
+        GuestCeremony.objects.filter(guest=self.guest, ceremony=self.reception).update(arrived_at=timezone.now())
+        with mock.patch.object(views_scan, "scan_result", side_effect=[stale, real(self.guest, self.reception)]):
+            r = self.scan(self.guest.qr_payload, self.reception)
+        self.assertEqual((r["result"], r["color"]), ("already", "orange"))
+
+    def test_logged_out_pages_wipe_scan_data(self):
+        self.client.logout()
+        self.assertContains(self.client.get(reverse("legal")), "js/forget-scan.js")
+        self.client.force_login(self.controller)
+        self.assertNotContains(self.client.get(reverse("legal")), "js/forget-scan.js")
 
     def test_qr_payload_contains_no_personal_data(self):
         self.assertNotIn("Koffi", self.guest.qr_payload)

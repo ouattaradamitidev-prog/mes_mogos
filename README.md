@@ -40,14 +40,14 @@ py -m venv .venv
 | Événement | Création guidée avec type, nom, date, heure et lieu obligatoires (date passée refusée), 5 types, cérémonies par défaut selon le type, adresse `/<slug>/`, couleurs, couverture, vocabulaire adapté aux funérailles |
 | Page publique | Programme, lieux avec lien Google Maps, mot des organisateurs, compte à rebours |
 | Invitations | Lien ouvert ou « sur liste » ; partage WhatsApp en un clic |
-| Inscription | Nom complet (prénom et nom), téléphone, présence, nombre d'accompagnants et cérémonies obligatoires si l'invité vient, menu ; vérification SMS ; SMS de confirmation |
+| Inscription | Nom complet (prénom et nom), téléphone, présence, nombre d'accompagnants et cérémonies obligatoires si l'invité vient, menu ; vérification SMS ; SMS de confirmation. En mode « sur liste », la page ne dit pas avant le code si un numéro est invité : seul le titulaire du numéro l'apprend après l'avoir confirmé |
 | Carton | PNG et PDF générés côté serveur (Pillow), 11 modèles en 4 styles (chic, pagne, festif, sobre), QR code signé sans donnée personnelle |
 | Carton personnel | L'organisateur envoie son propre carton (JPG, PNG, WEBP), place le QR code et le nom par glisser-déposer, voit un aperçu ; chaque invité télécharge ce carton avec son QR code et son nom |
 | Tableau de bord | Confirmés / en attente / refusés, personnes attendues par cérémonie, export Excel, ajout manuel et import d'invités |
 | Équipe | Co-organisateur, photographe, contrôleur d'entrée invités par lien à usage unique, droits séparés |
-| Contrôle à l'entrée | Page de scan (caméra du navigateur), vert / orange / rouge, liste gardée hors ligne, synchronisation au retour du réseau ; service worker (`/tableau/<slug>/scan/sw.js`) qui garde la page, jsQR, le CSS et les polices sur le téléphone : la page s'ouvre sans réseau une fois visitée en ligne |
+| Contrôle à l'entrée | Page de scan (caméra du navigateur), vert / orange / rouge, liste gardée hors ligne, synchronisation au retour du réseau ; service worker (`/tableau/<slug>/scan/sw.js`) qui garde la page, jsQR, le CSS et les polices sur le téléphone : la page s'ouvre sans réseau une fois visitée en ligne. Un carton lu au même instant par deux contrôleurs n'est accepté qu'une fois. La liste des invités est effacée du téléphone à la déconnexion, ou dès que l'accès au scan est retiré |
 | Bibliothèques | HTMX et jsQR hébergés sur le site (`static/vendor/`, sources et empreintes dans `SOURCES.md`) ; plus de CDN dans l'application (la landing charge encore GSAP et Lenis depuis jsDelivr) |
-| Galerie | Dépôt par glisser-déposer avec nouvel essai automatique, albums par cérémonie, versions allégées, filigrane optionnel, masquage puis publication, SMS « les photos sont en ligne », liens signés qui expirent, ZIP pour l'organisateur |
+| Galerie | Dépôt par glisser-déposer avec nouvel essai automatique, albums par cérémonie, versions allégées, filigrane optionnel, masquage puis publication, SMS « les photos sont en ligne », liens signés qui expirent, ZIP pour l'organisateur. Type de chaque fichier reconnu d'après son contenu (JPG, PNG, WEBP, GIF ; MP4, MOV, M4V, WEBM), extension imposée en conséquence, et médias servis avec une politique qui interdit d'exécuter quoi que ce soit |
 | Formules | Découverte, Essentiel, Premium, Prestige ; limites appliquées (invités, cérémonies, QR, galerie, vidéo, stockage, adresse personnalisée, mention de la plateforme). La limite d'invités tient même avec des inscriptions simultanées (verrou sur l'événement) et s'applique aussi aux confirmations faites par l'organisateur. L'interface n'affiche que ce que la formule payée inclut (onglets Galerie et Scan, rôles Photographe et Contrôleur, adresse personnalisée, réglage de la galerie, placement du QR code), et le serveur refuse le reste. Une formule n'est activée qu'au paiement confirmé, et un paiement confirmé en retard pour une formule inférieure ne la fait pas redescendre. Un seul paiement en cours par événement : en commencer un nouveau annule le précédent (et chez l'agrégateur, via `cancel()` du backend). Si l'organisateur paie quand même les deux, l'argent est enregistré et la somme en trop est marquée « à rembourser » : message sur la page Formule, filtre « À rembourser » et action « Marquer comme remboursé » dans l'admin |
 | Tâches | `send_reminders` (rappel la veille), `purge_expired` (fin de conservation, anonymisation, codes et adresses IP de plus de 7 jours, comptes inactifs si `ACCOUNT_INACTIVE_MONTHS` > 0) |
 | Contrôle de configuration | `manage.py check --deploy` signale les réglages de développement oubliés : SMS ou e-mails non envoyés, paiement factice, proxy, clé secrète |
@@ -78,9 +78,13 @@ son identité.
    `send_reminders` et `purge_expired`.
 6. **Avant chaque mise en ligne** : `manage.py check --deploy` ne doit plus afficher
    d'alerte `mesmogos.W00x`.
-7. **Hébergement** : Docker sur VPS, PostgreSQL (variables `POSTGRES_*`),
-   gunicorn, `collectstatic`, `migrate` à chaque déploiement. Derrière nginx,
-   mettre `TRUSTED_PROXY_COUNT=1` pour que les limites voient la vraie adresse IP.
+7. **Hébergement** : sur un VPS avec Docker, copier `.env.example` en `.env`, le
+   remplir, puis `docker compose up -d --build` (PostgreSQL, gunicorn, nginx ;
+   `Dockerfile`, `docker-compose.yml`, `deploy/`). Au démarrage, le conteneur
+   applique `migrate`, `collectstatic` et `check --deploy`. Dépendances du
+   serveur : `requirements-prod.txt`. Reste à brancher le certificat HTTPS et
+   les tâches planifiées (`send_reminders` chaque jour, `purge_expired` chaque
+   nuit : `docker compose exec web python manage.py …` depuis cron).
    Ajuster les limites d'envoi (`OTP_MAX_PER_IP_*`, `SMS_CODES_DAILY_MAX`) selon le
    trafic réel et le budget SMS.
 8. Polices du carton : déposer les fichiers `.ttf` (ex. Playfair Display, Inter)
