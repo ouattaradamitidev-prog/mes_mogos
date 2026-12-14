@@ -2,6 +2,9 @@
 {% block content %}
 {% include "events/_event_nav.html" %}
 
+{% if event.status == "archive" %}
+<p class="msg msg-warning">Événement archivé : photos et données des invités ont été supprimées ou anonymisées. Il reste consultable mais ne peut plus être modifié.</p>
+{% else %}
 <section class="card">
   <h2>Lien à partager</h2>
   <div class="share">
@@ -18,6 +21,7 @@
     <a href="{{ event.get_absolute_url }}" target="_blank">Voir la page</a>
   </form>
 </section>
+{% endif %}
 
 <section class="stats">
   <div class="stat"><span>{{ totals.confirmed }}</span>confirmés</div>

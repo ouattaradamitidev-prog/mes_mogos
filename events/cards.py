@@ -11,12 +11,14 @@ En production, cette génération passe dans une tâche Celery et le résultat e
 mis en cache ; pour le MVP elle est faite à la demande.
 """
 
+import hashlib
 import io
 import random
 from pathlib import Path
 
 import qrcode
 from django.conf import settings
+from django.core.cache import caches
 from django.utils import formats
 from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps
 
@@ -256,9 +258,57 @@ def to_pdf(img):
     return buf.getvalue()
 
 
+# Changer ce numéro quand le dessin des cartons change : les cartons déjà
+# gardés en cache seront recalculés.
+CARD_VERSION = 1
+CARD_CACHE_SECONDS = 6 * 3600
+
+
+def _file_state(field):
+    if not field:
+        return None
+    try:
+        return (field.name, field.size, field.storage.get_modified_time(field.name).timestamp())
+    except (OSError, NotImplementedError, ValueError):
+        return (field.name, None, None)
+
+
+def _fields(obj):
+    return [(f.attname, getattr(obj, f.attname)) for f in obj._meta.concrete_fields] if obj else None
+
+
+def card_fingerprint(guest):
+    """Tout ce dont dépend le dessin d'un carton : l'invité, l'événement, ses
+    cérémonies, le modèle et les images. Si l'un change, l'empreinte change
+    et le carton est recalculé."""
+    event = guest.event
+    state = repr((
+        CARD_VERSION,
+        _fields(guest),
+        _fields(event),
+        _fields(event.plan),
+        _fields(event.card_template),
+        [_fields(c) for c in guest.ceremonies.order_by("pk")],
+        _file_state(event.cover),
+        _file_state(event.custom_card),
+    ))
+    return hashlib.sha256(state.encode()).hexdigest()
+
+
+def _cached(kind, guest, render):
+    """Un carton coûte environ 0,5 s de calcul : il est gardé en cache tant
+    que rien de ce dont il dépend n'a changé."""
+    key = f"card:{kind}:{card_fingerprint(guest)}"
+    data = caches["cards"].get(key)
+    if data is None:
+        data = render()
+        caches["cards"].set(key, data, CARD_CACHE_SECONDS)
+    return data
+
+
 def card_png(guest):
-    return to_png(render_card(guest))
+    return _cached("png", guest, lambda: to_png(render_card(guest)))
 
 
 def card_pdf(guest):
-    return to_pdf(render_card(guest))
+    return _cached("pdf", guest, lambda: to_pdf(render_card(guest)))

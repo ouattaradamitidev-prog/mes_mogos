@@ -5,6 +5,7 @@ Toute vue qui touche un événement passe par get_event_for_role(). Elle renvoie
 organisateur ne voie jamais les invités ou les photos d'un autre événement.
 """
 
+from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 
@@ -47,12 +48,21 @@ def roles_by_event(user, events):
     return roles
 
 
-def get_event_for_role(user, slug, allowed):
+class EventArchived(PermissionDenied):
+    """Événement archivé : consultable, plus modifiable (refus 403)."""
+
+
+def get_event_for_role(request, slug, allowed):
+    """L'événement si l'utilisateur a l'un des rôles demandés (sinon 404).
+    Un événement archivé est en lecture seule : toute requête qui modifie
+    (POST…) est refusée, même pour l'administration, car ses photos et ses
+    invités ont été effacés ou anonymisés et rien ne serait plus purgé."""
+    user = request.user
     event = get_object_or_404(Event.objects.select_related("plan", "owner"), slug=slug)
-    if user.is_authenticated and user.is_superuser:
-        return event
-    if not roles_for(user, event) & set(allowed):
+    if not (user.is_authenticated and user.is_superuser) and not roles_for(user, event) & set(allowed):
         raise Http404
+    if event.status == Event.Status.ARCHIVED and request.method not in ("GET", "HEAD", "OPTIONS"):
+        raise EventArchived("Cet événement est archivé : il ne peut plus être modifié.")
     return event
 
 

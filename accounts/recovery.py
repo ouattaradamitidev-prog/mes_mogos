@@ -12,6 +12,8 @@ Les comptes de l'équipe (is_staff) sont exclus : ils passent par l'équipe
 technique.
 """
 
+import logging
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
@@ -27,6 +29,7 @@ from .models import PhoneCode, User
 from .sms import send_sms
 from .views import apply_phone_change, issue_code
 
+logger = logging.getLogger("mesmogos")
 SESSION_KEY = "account_recovery"
 VERIFIED_SECONDS = 600  # temps laissé pour choisir le nouveau numéro
 Purpose = PhoneCode.Purpose
@@ -70,6 +73,15 @@ def _send_email_code(request, phone):
         make_password("leurre")
         return
     code = PhoneCode.issue(phone, Purpose.RECOVERY, ip=limits.client_ip(request))
+    try:
+        _send_recovery_mail(user, code)
+    except Exception:
+        # Une erreur 500 ici, et seulement ici, révélerait que le compte
+        # existe : on la journalise et la page répond comme d'habitude.
+        logger.exception("E-mail de récupération non envoyé (compte %s)", user.pk)
+
+
+def _send_recovery_mail(user, code):
     send_mail(
         f"{settings.PLATFORM_NAME} : récupération de votre compte",
         f"Bonjour {user.name},\n\n"
@@ -185,5 +197,10 @@ def _notify_change(user, old_phone):
         f"{settings.PLATFORM_NAME} : le numéro de votre compte a été remplacé après une récupération par e-mail. "
         "Si vous n'êtes pas à l'origine de ce changement, contactez le support."
     )
-    send_sms(old_phone, message)
+    # Le changement est déjà fait : une panne d'envoi ne doit pas afficher
+    # une erreur à l'utilisateur, qui croirait sa récupération échouée.
+    try:
+        send_sms(old_phone, message)
+    except Exception:
+        logger.exception("SMS de prévenance non envoyé (compte %s)", user.pk)
     send_mail(f"{settings.PLATFORM_NAME} : numéro de téléphone modifié", message, None, [user.email], fail_silently=True)

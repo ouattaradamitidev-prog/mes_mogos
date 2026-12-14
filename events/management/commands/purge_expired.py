@@ -12,17 +12,13 @@ from datetime import timedelta
 
 from django.contrib.sessions.models import Session
 from django.core.management.base import BaseCommand
-from django.db import transaction
-from django.db.models import CharField, Max, Value
-from django.db.models.functions import Cast, Concat
+from django.db.models import Max
 from django.utils import timezone
 
 from accounts.deletion import anonymize_user, inactive_users
 from accounts.models import LoginFailure, PhoneCode
 from events.models import Event
-from gallery.models import Media
-from events.files import delete_files_on_commit
-from events.retention import event_expires_at
+from events.retention import archive_event, event_expires_at
 
 
 CODES_RETENTION_DAYS = 7
@@ -33,20 +29,6 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--dry-run", action="store_true")
-
-    @staticmethod
-    @transaction.atomic
-    def archive(event):
-        """Supprime les médias, la couverture et l'image du carton (des
-        photos de personnes), anonymise les invités et archive."""
-        files = [event.cover, event.custom_card]
-        Media.objects.filter(album__event=event).delete()  # fichiers effacés par gallery/signals.py
-        # Numéro remplacé par une valeur unique (contrainte événement + téléphone).
-        event.guests.update(phone=Concat(Value("anon-"), Cast("id", CharField())), name="Invité", user=None)
-        event.status = Event.Status.ARCHIVED
-        event.cover = event.custom_card = None
-        event.save(update_fields=["status", "cover", "custom_card"])
-        delete_files_on_commit(*files)  # après validation : rien de perdu si ça échoue
 
     def handle(self, *args, dry_run=False, **options):
         now = timezone.now()
@@ -64,7 +46,7 @@ class Command(BaseCommand):
             count += 1
             self.stdout.write(f"Expiré : {event.slug} (fin le {expires:%d/%m/%Y})")
             if not dry_run:
-                self.archive(event)
+                archive_event(event)
         self.stdout.write(self.style.SUCCESS(f"{count} événement(s) expiré(s)."))
 
         # Codes à usage unique de plus de CODES_RETENTION_DAYS jours : ils ne

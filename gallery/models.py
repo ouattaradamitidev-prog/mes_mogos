@@ -43,7 +43,7 @@ class Media(models.Model):
     web = models.ImageField(upload_to=web_upload_to, blank=True)  # version allégée pour le mobile
     thumb = models.ImageField(upload_to=thumb_upload_to, blank=True)
     original_name = models.CharField(max_length=255, blank=True)
-    size = models.PositiveBigIntegerField(default=0)
+    size = models.PositiveBigIntegerField(default=0)  # octets sur le disque, versions réduites comprises
     hidden = models.BooleanField("masquée", default=False)
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
     created_at = models.DateTimeField(auto_now_add=True)

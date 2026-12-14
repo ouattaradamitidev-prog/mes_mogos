@@ -31,7 +31,7 @@ logger = logging.getLogger("mesmogos")
 
 def _scan_event(request, slug):
     """Événement dont la formule inclut les QR codes, sinon 404."""
-    event = get_event_for_role(request.user, slug, SCAN)
+    event = get_event_for_role(request, slug, SCAN)
     if not event.plan.qr_codes:
         raise Http404("Contrôle à l'entrée non inclus dans la formule.")
     return event
@@ -39,7 +39,7 @@ def _scan_event(request, slug):
 
 @login_required
 def scan_page(request, slug):
-    event = get_event_for_role(request.user, slug, SCAN)
+    event = get_event_for_role(request, slug, SCAN)
     if not event.plan.qr_codes:
         return render(request, "events/scan_unavailable.html", {"event": event})
     return render(request, "events/scan.html", {"event": event, "ceremonies": event.ceremonies.all()})

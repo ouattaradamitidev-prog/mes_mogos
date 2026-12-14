@@ -235,6 +235,17 @@ EMAIL_SUBJECT_PREFIX = f"[{PLATFORM_NAME}] "
 # Erreurs serveur (500) et alertes de l'application (paiement en double à
 # rembourser, plafond de SMS atteint…) : dans les logs, et par e-mail à
 # ADMINS en production.
+# Cache en mémoire, propre à chaque processus gunicorn. « cards » garde les
+# cartons déjà dessinés (100 à 150 Ko chacun : environ 30 Mo au plus).
+CACHES = {
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "default"},
+    "cards": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "cards",
+        "OPTIONS": {"MAX_ENTRIES": 250},
+    },
+}
+
 # Codes et données personnelles masqués dans les rapports d'erreur (config/reporting.py).
 DEFAULT_EXCEPTION_REPORTER_FILTER = "config.reporting.PersonalDataReporterFilter"
 

@@ -421,9 +421,13 @@ class BulkGuestForm(forms.Form):
 class MemberInviteForm(forms.Form):
     role = forms.ChoiceField(label="Rôle", choices=EventMember.Role.choices)
 
-    def __init__(self, *args, plan, **kwargs):
+    def __init__(self, *args, plan, can_name_coorganizers=False, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["role"].choices = [(v, l) for v, l in EventMember.Role.choices if plan.allows_role(v)]
+        self.fields["role"].choices = [
+            (v, l)
+            for v, l in EventMember.Role.choices
+            if plan.allows_role(v) and (v != EventMember.Role.COORGANIZER or can_name_coorganizers)
+        ]
 
 
 

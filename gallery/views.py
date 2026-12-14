@@ -68,7 +68,7 @@ def _used_bytes(event):
 
 @login_required
 def upload(request, slug):
-    event = get_event_for_role(request.user, slug, UPLOAD)
+    event = get_event_for_role(request, slug, UPLOAD)
     if not _gallery_available(event):
         return render(request, "gallery/unavailable.html", {"event": event})
     if request.method == "POST":
@@ -99,7 +99,7 @@ def upload(request, slug):
 def upload_file(request, slug):
     """Reçoit UN fichier. Le navigateur envoie les fichiers un par un et
     renvoie automatiquement ceux qui échouent (coupure de réseau)."""
-    event = get_event_for_role(request.user, slug, UPLOAD)
+    event = get_event_for_role(request, slug, UPLOAD)
     if not _gallery_available(event):
         return JsonResponse({"error": "Galerie non disponible avec cette formule."}, status=403)
     album = get_object_or_404(Album, pk=request.POST.get("album"), event=event)
@@ -140,6 +140,9 @@ def upload_file(request, slug):
                 if field:
                     field.delete(save=False)
             return JsonResponse({"error": str(exc)}, status=422)
+    # Espace réellement occupé sur le disque : original et versions réduites
+    # (écran, miniature), pour que le quota de la formule protège le serveur.
+    media.size = sum(field.size for field in (media.original, media.web, media.thumb) if field)
     media.save()
     return JsonResponse({"id": media.pk, "thumb": media_url(media, "thumb") if media.thumb else None})
 
@@ -149,7 +152,7 @@ def upload_file(request, slug):
 
 @login_required
 def manage(request, slug):
-    event = get_event_for_role(request.user, slug, MANAGE)
+    event = get_event_for_role(request, slug, MANAGE)
     if request.method == "POST":
         action = request.POST.get("action")
         if action == "toggle":
@@ -255,7 +258,7 @@ def download_zip(request, slug):
     téléchargement commence tout de suite, sans copie temporaire de la
     galerie sur le disque ni attente de la fin de la construction (une
     galerie de 20 ou 100 Go dépasserait tout délai)."""
-    event = get_event_for_role(request.user, slug, MANAGE)
+    event = get_event_for_role(request, slug, MANAGE)
     entries = list(_zip_entries(event))
     resp = StreamingHttpResponse(_zip_stream(entries), content_type="application/zip")
     resp["Content-Disposition"] = f'attachment; filename="galerie-{event.slug}.zip"'

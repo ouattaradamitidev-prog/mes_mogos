@@ -37,6 +37,10 @@ py -m venv .venv
 | Photo de couverture | 10 Mo et 40 mégapixels au plus, enregistrée réduite (1 600 px, JPEG) : légère pour les invités sur mobile et pour la génération des cartons. Accompagnants : 10 au plus par invité |
 | Scan hors ligne | Un carton laissé entrer hors ligne alors qu'il était déjà entré par une autre entrée est signalé à la synchronisation (alerte orange sur le téléphone, journal) ; un même scan renvoyé n'est pas un doublon |
 | Rapports d'erreur | Codes, numéros, e-mails, noms et listes collées masqués dans les e-mails d'erreur (`config/reporting.py`) ; sessions expirées effacées par `purge_expired` |
+| Archivage | Un événement payé « supprimé » est archivé comme en fin de conservation (`events/retention.py:archive_event`) : médias, couverture, image du carton supprimés, invités anonymisés, paiements gardés. Un événement archivé est en lecture seule (toute modification refusée en 403) |
+| Équipe | Liens d'invitation à usage unique même en cas de validation simultanée ; seul l'organisateur principal nomme ou retire les co-organisateurs |
+| Cartons | Gardés en cache (`CACHES["cards"]`) tant que rien de ce dont ils dépendent ne change : invité, événement, cérémonies, modèle, images |
+| Quota de stockage | Compte l'espace réellement occupé : original et versions réduites |
 | Politique de sécurité du contenu | Sur toutes les pages (`SECURE_CSP`) : scripts du site et de cdn.jsdelivr.net (animations de l'accueil), scripts intégrés avec nonce, aucun `onclick` dans les pages (`static/js/app.js` gère `data-confirm`) ; image et vidéo de l'accueil autorisées depuis leurs hôtes actuels, à rapatrier dans `static/` |
 | Limites d'envoi | Avant chaque code (SMS ou e-mail) : 1 par minute et par usage, 5 par heure et 10 par jour par numéro, 30 par heure et 100 par jour par adresse IP, plafond de 3 000 codes SMS par jour pour la plateforme ; numéro bloqué 24 h après 10 codes faux. Réglables par variables d'environnement ; comptés en base (`accounts/limits.py`) |
 | Sessions | Changement de numéro et récupération ferment les sessions des autres appareils ; bouton « Déconnecter mes autres appareils » |

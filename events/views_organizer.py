@@ -33,6 +33,7 @@ from .forms import (
 )
 from .models import Ceremony, Event, EventMember, Guest, GuestCeremony, MemberInvite, Payment, Plan
 from .permissions import MANAGE, OWNER, PAY, PHOTOGRAPHER, SCAN, events_for, get_event_for_role, roles_by_event, roles_for
+from .retention import archive_event
 from .services import absolute, create_event, lock_event
 
 
@@ -77,7 +78,7 @@ def event_create(request):
 
 @login_required
 def event_overview(request, slug):
-    event = get_event_for_role(request.user, slug, MANAGE | SCAN | {PHOTOGRAPHER})
+    event = get_event_for_role(request, slug, MANAGE | SCAN | {PHOTOGRAPHER})
     roles = roles_for(request.user, event)
     if not roles & MANAGE and not request.user.is_superuser:
         if PHOTOGRAPHER in roles:
@@ -114,7 +115,7 @@ def event_overview(request, slug):
 
 @login_required
 def event_settings(request, slug):
-    event = get_event_for_role(request.user, slug, MANAGE)
+    event = get_event_for_role(request, slug, MANAGE)
     old_cover = event.cover.name if event.cover else None
     form = EventSettingsForm(request.POST or None, request.FILES or None, instance=event)
     if request.method == "POST" and form.is_valid():
@@ -129,7 +130,7 @@ def event_settings(request, slug):
 @login_required
 @require_POST
 def event_publish(request, slug):
-    event = get_event_for_role(request.user, slug, MANAGE)
+    event = get_event_for_role(request, slug, MANAGE)
     if not event.ceremonies.exists():
         messages.error(request, "Ajoutez au moins une cérémonie avant de publier.")
     else:
@@ -142,14 +143,18 @@ def event_publish(request, slug):
 @login_required
 @require_POST
 def event_delete(request, slug):
-    event = get_event_for_role(request.user, slug, PAY)
+    event = get_event_for_role(request, slug, PAY)
     if request.POST.get("confirm") != event.slug:
         messages.error(request, "Tapez l'adresse de l'événement pour confirmer la suppression.")
         return redirect("events:settings", slug)
     if event.payments.filter(status=Payment.Status.PAID).exists():
-        event.status = Event.Status.ARCHIVED
-        event.save(update_fields=["status"])
-        messages.success(request, "Événement archivé (il a fait l'objet d'un paiement).")
+        # Les paiements restent (obligations comptables) ; tout le reste est
+        # effacé ou anonymisé comme à la fin de la durée de conservation.
+        archive_event(event)
+        messages.success(
+            request,
+            "Événement archivé : photos et données des invités supprimées. Seul le paiement est conservé.",
+        )
     else:
         event.delete()
         messages.success(request, "Événement supprimé.")
@@ -161,7 +166,7 @@ def event_delete(request, slug):
 
 @login_required
 def card_design(request, slug):
-    event = get_event_for_role(request.user, slug, MANAGE)
+    event = get_event_for_role(request, slug, MANAGE)
     upload_form = CustomCardUploadForm(instance=event)
     placement_form = CardPlacementForm(instance=event)
     if request.method == "POST":
@@ -195,7 +200,7 @@ def card_design(request, slug):
 @login_required
 def custom_card_image(request, slug):
     """L'image envoyée, telle quelle, pour l'éditeur de placement."""
-    event = get_event_for_role(request.user, slug, MANAGE)
+    event = get_event_for_role(request, slug, MANAGE)
     if not event.custom_card:
         raise Http404
     resp = HttpResponse(cards.to_png(cards.load_custom_card(event)), content_type="image/png")
@@ -206,7 +211,7 @@ def custom_card_image(request, slug):
 @login_required
 def card_preview(request, slug):
     """Aperçu du carton final avec un invité fictif."""
-    event = get_event_for_role(request.user, slug, MANAGE)
+    event = get_event_for_role(request, slug, MANAGE)
     sample = Guest(event=event, name="Awa Koné", companions=1, qr_token="apercu-exemple")
     img = cards.render_card(sample, ceremonies=list(event.ceremonies.all()[:2]))
     resp = HttpResponse(cards.to_png(img), content_type="image/png")
@@ -219,7 +224,7 @@ def card_preview(request, slug):
 
 @login_required
 def ceremonies(request, slug):
-    event = get_event_for_role(request.user, slug, MANAGE)
+    event = get_event_for_role(request, slug, MANAGE)
     limit = event.plan.max_ceremonies
     can_add = limit is None or event.ceremonies.count() < limit
     form = CeremonyForm(request.POST or None, initial={"order": event.ceremonies.count()})
@@ -238,7 +243,7 @@ def ceremonies(request, slug):
 
 @login_required
 def ceremony_edit(request, slug, pk):
-    event = get_event_for_role(request.user, slug, MANAGE)
+    event = get_event_for_role(request, slug, MANAGE)
     ceremony = get_object_or_404(Ceremony, pk=pk, event=event)
     form = CeremonyForm(request.POST or None, instance=ceremony)
     if request.method == "POST":
@@ -258,7 +263,7 @@ def ceremony_edit(request, slug, pk):
 
 @login_required
 def guests(request, slug):
-    event = get_event_for_role(request.user, slug, MANAGE)
+    event = get_event_for_role(request, slug, MANAGE)
     qs = event.guests.prefetch_related("ceremonies")
     status = request.GET.get("statut")
     if status in Guest.Status.values:
@@ -272,7 +277,7 @@ def guests(request, slug):
 
 @login_required
 def guest_edit(request, slug, pk=None):
-    event = get_event_for_role(request.user, slug, MANAGE)
+    event = get_event_for_role(request, slug, MANAGE)
     guest = get_object_or_404(Guest, pk=pk, event=event) if pk else None
     form = OrganizerGuestForm(request.POST or None, instance=guest, event=event)
     if request.method == "POST":
@@ -342,7 +347,7 @@ def _import_guests(event, text, name_max):
 
 @login_required
 def guests_bulk(request, slug):
-    event = get_event_for_role(request.user, slug, MANAGE)
+    event = get_event_for_role(request, slug, MANAGE)
     form = BulkGuestForm(request.POST or None)
     name_max = Guest._meta.get_field("name").max_length
     if request.method == "POST" and form.is_valid():
@@ -370,7 +375,7 @@ def _as_plain_text(cells):
 def guests_export(request, slug):
     from openpyxl import Workbook
 
-    event = get_event_for_role(request.user, slug, MANAGE)
+    event = get_event_for_role(request, slug, MANAGE)
     ceremonies = list(event.ceremonies.all())
     wb = Workbook()
     ws = wb.active
@@ -396,7 +401,7 @@ def guests_export(request, slug):
 
 @login_required
 def guest_card(request, slug, pk, fmt):
-    event = get_event_for_role(request.user, slug, MANAGE)
+    event = get_event_for_role(request, slug, MANAGE)
     guest = get_object_or_404(Guest, pk=pk, event=event)
     return card_response(guest, fmt)
 
@@ -418,8 +423,10 @@ def card_response(guest, fmt):
 
 @login_required
 def members(request, slug):
-    event = get_event_for_role(request.user, slug, MANAGE)
-    form = MemberInviteForm(request.POST or None, plan=event.plan)
+    event = get_event_for_role(request, slug, MANAGE)
+    # Seul l'organisateur principal nomme les co-organisateurs.
+    is_owner = OWNER in roles_for(request.user, event) or request.user.is_superuser
+    form = MemberInviteForm(request.POST or None, plan=event.plan, can_name_coorganizers=is_owner)
     if request.method == "POST":
         if "revoke" in request.POST:
             # Annuler un lien pas encore utilisé (envoyé à la mauvaise personne…).
@@ -428,7 +435,7 @@ def members(request, slug):
             return redirect("events:members", slug)
         if "remove" in request.POST:
             member = get_object_or_404(EventMember, pk=request.POST["remove"], event=event)
-            if member.role == EventMember.Role.COORGANIZER and OWNER not in roles_for(request.user, event):
+            if member.role == EventMember.Role.COORGANIZER and not is_owner:
                 messages.error(request, "Seul l'organisateur principal peut retirer un co-organisateur.")
             else:
                 member.delete()
@@ -461,10 +468,25 @@ def accept_invite(request, token):
     if not invite.event.plan.allows_role(invite.role):
         messages.error(request, "Ce rôle n'est pas inclus dans la formule de cet événement.")
         return redirect("events:dashboard")
+    if invite.role == EventMember.Role.COORGANIZER and invite.created_by_id != invite.event.owner_id:
+        # Lien créé par un co-organisateur avant que ce rôle soit réservé au
+        # propriétaire : refusé.
+        messages.error(request, "Seul l'organisateur principal peut nommer un co-organisateur.")
+        return redirect("events:dashboard")
+    if invite.event.status == Event.Status.ARCHIVED:
+        messages.error(request, "Cet événement est archivé.")
+        return redirect("events:dashboard")
     if request.method == "POST":
-        EventMember.objects.get_or_create(event=invite.event, user=request.user, role=invite.role)
-        invite.used_by, invite.used_at = request.user, timezone.now()
-        invite.save(update_fields=["used_by", "used_at"])
+        with transaction.atomic():
+            # Pris en une seule opération : si deux personnes valident le même
+            # lien au même instant, une seule l'obtient.
+            taken = MemberInvite.objects.filter(pk=invite.pk, used_at__isnull=True).update(
+                used_by=request.user, used_at=timezone.now()
+            )
+            if not taken and not MemberInvite.objects.filter(pk=invite.pk, used_by=request.user).exists():
+                messages.error(request, "Ce lien a déjà été utilisé.")
+                return redirect("events:dashboard")
+            EventMember.objects.get_or_create(event=invite.event, user=request.user, role=invite.role)
         messages.success(request, f"Vous êtes maintenant {invite.get_role_display().lower()} de « {invite.event.title} ».")
         return redirect("events:overview", invite.event.slug)
     return render(request, "events/accept_invite.html", {"invite": invite})
@@ -475,7 +497,7 @@ def accept_invite(request, token):
 
 @login_required
 def plans(request, slug):
-    event = get_event_for_role(request.user, slug, MANAGE)
+    event = get_event_for_role(request, slug, MANAGE)
     can_pay = OWNER in roles_for(request.user, event)
     refunds = [p for p in event.payments.filter(refund_amount__gt=0, refunded_at__isnull=True)] if can_pay else []
     return render(
@@ -490,7 +512,7 @@ def plans(request, slug):
 def pay(request, slug, code):
     from .payments import cancel_payment, start_payment
 
-    event = get_event_for_role(request.user, slug, PAY)
+    event = get_event_for_role(request, slug, PAY)
     plan = get_object_or_404(Plan, code=code)
     with transaction.atomic():
         event = Event.objects.select_for_update().select_related("plan").get(pk=event.pk)
