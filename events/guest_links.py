@@ -40,10 +40,13 @@ def is_bound_here(request, guest):
     return bool(value and guest.device_hash and secrets.compare_digest(guest.device_hash, device_hash(value)))
 
 
-def bind(request, response, guest):
+def bind(request, response, guest, force=False):
     """Lie le lien à ce téléphone s'il ne l'est à aucun. Renvoie True si le
     lien est (désormais) lié à ce téléphone. Mise à jour conditionnelle : si
-    deux téléphones l'ouvrent au même instant, un seul l'emporte."""
+    deux téléphones l'ouvrent au même instant, un seul l'emporte.
+
+    force=True (numéro prouvé par un code SMS) déplace le carton sur ce
+    téléphone ou ce navigateur, même s'il était ouvert ailleurs."""
     value = device_id(request)
     if value is None:
         value = secrets.token_urlsafe(32)
@@ -56,7 +59,10 @@ def bind(request, response, guest):
             samesite="Lax",
         )
     digest = device_hash(value)
-    won = Guest.objects.filter(pk=guest.pk, device_hash="").update(device_hash=digest, opened_at=timezone.now())
+    target = Guest.objects.filter(pk=guest.pk)
+    if not force:
+        target = target.filter(device_hash="")
+    won = target.update(device_hash=digest, opened_at=timezone.now())
     if won:
         guest.device_hash = digest
         return True
@@ -74,19 +80,23 @@ def guest_on_this_device(request, event):
 
 # --- Lien commun : essais refusés -----------------------------------------
 
-# Numéros refusés (absent de la liste, carton déjà pris) acceptés par adresse
-# IP et par heure, tous événements confondus. Un invité se trompe rarement ;
-# beaucoup d'essais viennent de quelqu'un qui teste des numéros pour savoir
-# qui est invité. Les essais réussis ne comptent pas : plusieurs invités
-# derrière la même adresse IP (réseau mobile) ne se gênent pas.
-JOIN_FAILURES_PER_HOUR = 10
+# Numéros refusés (absent de la liste, carton déjà pris) acceptés par heure,
+# pour un même événement et une même adresse IP. Un invité se trompe
+# rarement ; beaucoup d'essais viennent de quelqu'un qui teste des numéros
+# pour savoir qui est invité. Les essais réussis ne comptent pas, et la
+# limite est propre à chaque événement : des invités qui partagent une
+# adresse IP (réseau mobile, wifi de la salle) ne se gênent pas entre eux.
+JOIN_FAILURES_PER_HOUR = 20
+JOIN_BLOCKED = "Trop d'essais avec des numéros refusés. Réessayez dans une heure."
 
 
-def join_blocked(ip):
+def join_blocked(event, ip):
     if not ip:
         return False
     since = timezone.now() - timedelta(hours=1)
-    return JoinFailure.objects.filter(ip=ip, created_at__gte=since).count() >= JOIN_FAILURES_PER_HOUR
+    return (
+        JoinFailure.objects.filter(event=event, ip=ip, created_at__gte=since).count() >= JOIN_FAILURES_PER_HOUR
+    )
 
 
 def record_join_failure(event, ip):

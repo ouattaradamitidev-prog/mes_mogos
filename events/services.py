@@ -5,6 +5,7 @@ import logging
 from django.conf import settings
 from django.db import transaction
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.sms import send_sms
 
@@ -73,21 +74,32 @@ def sends_sms(event):
     return event.plan.sms_reminders
 
 
-def notify_gallery_published(request, event):
-    """SMS « les photos sont en ligne », avec le lien personnel de chacun.
-    Renvoie le nombre de SMS envoyés (0 si la formule n'en prévoit pas)."""
+def notify_gallery_published(event):
+    """SMS « les photos sont en ligne », avec le lien personnel de chacun,
+    aux invités confirmés pas encore prévenus. Lancé par la tâche
+    send_gallery_sms, jamais pendant la requête de l'organisateur (des
+    centaines de SMS feraient attendre la page). Renvoie (envoyés, échecs)."""
     if not sends_sms(event):
-        return 0
-    sent = 0
-    for guest in event.guests.filter(status=Guest.Status.CONFIRMED).exclude(phone=""):
-        url = absolute(request, reverse("events:guest_gallery", args=[guest.link_token]))
+        return 0, 0
+    sent = failed = 0
+    pending = event.guests.filter(status=Guest.Status.CONFIRMED, gallery_notified_at__isnull=True).exclude(phone="")
+    for guest in pending:
+        # Réservé avant l'envoi : deux tâches simultanées ne l'envoient pas
+        # deux fois ; un échec est réessayé à la prochaine exécution.
+        if not Guest.objects.filter(pk=guest.pk, gallery_notified_at__isnull=True).update(
+            gallery_notified_at=timezone.now()
+        ):
+            continue
+        url = absolute(None, reverse("events:guest_gallery", args=[guest.link_token]))
         try:
             send_sms(guest.phone, f"{event.title} : les photos sont en ligne ! {url}")
         except Exception:
+            Guest.objects.filter(pk=guest.pk).update(gallery_notified_at=None)
             logger.exception("SMS galerie non envoyé (invité %s)", guest.pk)
+            failed += 1
             continue
         sent += 1
-    return sent
+    return sent, failed
 
 
 def scan_result(guest, ceremony):

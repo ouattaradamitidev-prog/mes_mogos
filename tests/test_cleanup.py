@@ -52,12 +52,14 @@ class GalleryCleanupTests(TestCase):
 
     def test_guests_notified_only_once_and_retention_not_reset(self):
         self.client.post(self.manage, {"action": "publish"})
+        call_command("send_gallery_sms", stdout=StringIO())
         self.assertEqual(len(MemoryBackend.outbox), 3)
         self.event.refresh_from_db()
         first = self.event.gallery_first_published_at
         for _ in range(3):
             self.client.post(self.manage, {"action": "unpublish"})
             self.client.post(self.manage, {"action": "publish"})
+            call_command("send_gallery_sms", stdout=StringIO())
         self.event.refresh_from_db()
         self.assertEqual(len(MemoryBackend.outbox), 3)  # aucun nouveau SMS
         self.assertTrue(self.event.gallery_published)

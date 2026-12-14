@@ -18,7 +18,7 @@ from django.views.decorators.http import require_POST
 from events.models import Event, Guest
 from events import guest_links
 from events.permissions import MANAGE, UPLOAD, get_event_for_role, roles_for
-from events.services import notify_gallery_published, sends_sms
+from events.services import sends_sms
 
 from .images import SAFE_TYPES, PhotoRejected, build_variants, detect_media
 from .models import Album, Media
@@ -183,8 +183,9 @@ def manage(request, slug):
             Event.objects.filter(pk=event.pk).update(gallery_published_at=now)
             event.refresh_from_db()
             if first and sends_sms(event):
-                sent = notify_gallery_published(request, event)
-                messages.success(request, f"Galerie publiée. {sent} invité(s) prévenu(s) par SMS.")
+                messages.success(
+                    request, "Galerie publiée. Vos invités confirmés sont prévenus par SMS dans les minutes qui viennent."
+                )
             elif first:
                 messages.success(
                     request,

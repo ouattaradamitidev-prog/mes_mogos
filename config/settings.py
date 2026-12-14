@@ -185,6 +185,9 @@ OTP_MAX_PER_IP_DAY = int(env("OTP_MAX_PER_IP_DAY", "100"))
 # Plafond de codes envoyés par SMS sur toute la plateforme en 24 heures
 # (coupe-circuit budgétaire).
 SMS_CODES_DAILY_MAX = int(env("SMS_CODES_DAILY_MAX", "3000"))
+# Plafond à part pour les codes des invités (lien commun, formules avec SMS) :
+# les invités d'un grand mariage n'épuisent pas celui des connexions.
+GUEST_SMS_CODES_DAILY_MAX = int(env("GUEST_SMS_CODES_DAILY_MAX", "3000"))
 # Codes faux tolérés par numéro en 24 heures avant blocage.
 OTP_MAX_FAILURES_PER_DAY = int(env("OTP_MAX_FAILURES_PER_DAY", "10"))
 # Connexion à l'administration (mot de passe) : échecs tolérés par fenêtre.

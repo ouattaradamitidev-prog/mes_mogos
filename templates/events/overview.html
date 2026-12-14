@@ -9,6 +9,8 @@
   <h2>Partager l'invitation</h2>
   {% if not links.total %}
   <p class="msg msg-warning">Ajoutez d'abord votre liste d'invités, avec leur numéro de téléphone : seuls les numéros de la liste reçoivent un carton. <a href="{% url 'events:guests' event.slug %}">Ma liste d'invités</a></p>
+  {% elif event.status != "publie" %}
+  <p class="msg msg-warning">Ouvrez d'abord les invitations (bouton ci-dessous) : tant qu'elles sont en brouillon, le lien commun ne s'ouvre pas pour vos invités. Le bouton de partage apparaîtra ensuite.</p>
   {% else %}
   <p>Un seul lien pour tous vos invités : envoyez-le sur WhatsApp à vos contacts ou à vos groupes. Chacun y entre son numéro{% if event.plan.sms_reminders %}, le confirme par un code SMS,{% endif %} et reçoit son carton s'il est sur votre liste. Les autres ne reçoivent rien.</p>
   <div class="share">

@@ -4,6 +4,11 @@
 <div class="narrow center">
   <h1>{{ event.title }}</h1>
   <p>Cette invitation a déjà été ouverte sur un autre téléphone.</p>
+  {% if recover %}
+  <p class="muted">Si c'est bien la vôtre (nouveau téléphone, autre navigateur, historique effacé), récupérez-la ici : entrez votre numéro et le code reçu par SMS.</p>
+  <p><a class="btn btn-event" href="{% url 'events:join' event.share_token %}">Récupérer mon carton</a></p>
+  {% else %}
   <p class="muted">Chaque invitation est personnelle et ne s'ouvre que sur un seul téléphone. Si c'est bien la vôtre (nouveau téléphone, autre navigateur, historique effacé), demandez à l'organisateur de vous renvoyer votre lien.</p>
+  {% endif %}
 </div>
 {% endblock %}

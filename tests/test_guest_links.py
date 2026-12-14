@@ -4,7 +4,7 @@ from io import StringIO
 from urllib.parse import unquote
 
 from django.core.management import call_command
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -277,6 +277,7 @@ class GuestSmsTests(TestCase):
         self.event.plan.sms_reminders = False
         self.event.plan.save()
         self.client.post(reverse("gallery:manage", args=[self.event.slug]), {"action": "publish"})
+        call_command("send_gallery_sms", stdout=StringIO())
         self.assertEqual(MemoryBackend.outbox, [])
         self.event.refresh_from_db()
         self.event.gallery_first_published_at = None
@@ -284,9 +285,15 @@ class GuestSmsTests(TestCase):
         self.event.save()
         self.event.plan.sms_reminders = True
         self.event.plan.save()
-        self.client.post(reverse("gallery:manage", args=[self.event.slug]), {"action": "publish"})
+        resp = self.client.post(reverse("gallery:manage", args=[self.event.slug]), {"action": "publish"}, follow=True)
+        self.assertContains(resp, "dans les minutes qui viennent")
+        self.assertEqual(MemoryBackend.outbox, [])  # rien pendant la requête
+        call_command("send_gallery_sms", stdout=StringIO())
         self.assertEqual(len(MemoryBackend.outbox), 1)
         self.assertIn(reverse("events:guest_gallery", args=[self.koffi.link_token]), MemoryBackend.outbox[0][1])
+        # Une seule fois, même si la tâche repasse.
+        call_command("send_gallery_sms", stdout=StringIO())
+        self.assertEqual(len(MemoryBackend.outbox), 1)
 
 
 class GuestGalleryTests(TestCase):
@@ -355,9 +362,17 @@ class SharedLinkTests(TestCase):
         for i in range(JOIN_FAILURES_PER_HOUR):
             phone.post(self.url, {"phone": f"05000001{i:02d}"})
         resp = phone.post(self.url, {"phone": "0500000010"})  # même un bon numéro
-        self.assertContains(resp, "Trop de codes demandés")
+        self.assertContains(resp, "Trop d&#x27;essais")
         self.guest.refresh_from_db()
         self.assertEqual(self.guest.device_hash, "")
+        # La limite est propre à l'événement : un autre mariage, même réseau,
+        # n'est pas touché.
+        other = make_event(self.owner, title="Baptême")
+        other.plan.sms_reminders = False
+        other.plan.save()
+        Guest.objects.create(event=other, name="Ama", phone="+2250500000020")
+        resp = phone.post(reverse("events:join", args=[other.share_token]), {"phone": "0500000020"})
+        self.assertEqual(resp.status_code, 302)
 
     def test_sms_plans_confirm_the_number_with_a_code(self):
         from .helpers import last_code
@@ -401,4 +416,81 @@ class SharedLinkTests(TestCase):
         self.client.force_login(self.owner)
         resp = self.client.get(reverse("events:overview", args=[self.event.slug]))
         self.assertContains(resp, "Ajoutez d'abord votre liste")
+        self.assertNotContains(resp, "Partager sur WhatsApp")
+
+
+@sms_memory
+class SmsPlanJoinTests(TestCase):
+    """Formules avec SMS : le code récupère le carton, limites propres."""
+
+    def setUp(self):
+        from accounts.models import PhoneCode
+
+        MemoryBackend.outbox.clear()
+        PhoneCode.objects.all().delete()
+        self.owner = make_user("0700000001", "Awa")
+        self.event = make_event(self.owner, plan="premium")
+        self.event.plan.sms_reminders = True
+        self.event.plan.save()
+        self.guest = Guest.objects.create(event=self.event, name="Koffi Yao", phone="+2250500000010")
+        self.url = reverse("events:join", args=[self.event.share_token])
+        self.verify = reverse("events:join_verify", args=[self.event.share_token])
+
+    def _join(self, client, phone="0500000010"):
+        from .helpers import last_code
+
+        client.post(self.url, {"phone": phone})
+        return client.post(self.verify, {"code": last_code("+2250500000010")})
+
+    def test_code_moves_the_card_to_a_new_browser(self):
+        first = Client()
+        self._join(first)
+        self.assertContains(first.get(self.guest.get_absolute_url()), "Koffi Yao")
+        # Même invité, autre navigateur (WhatsApp puis Safari, nouveau téléphone).
+        from accounts.models import PhoneCode
+
+        PhoneCode.objects.all().delete()  # délai d'une minute entre deux codes
+        second = Client()
+        self.assertEqual(second.get(self.guest.get_absolute_url()).status_code, 403)
+        self.assertContains(second.get(self.guest.get_absolute_url()), "Récupérer mon carton", status_code=403)
+        resp = self._join(second)
+        self.assertRedirects(resp, self.guest.get_absolute_url())
+        self.assertContains(second.get(self.guest.get_absolute_url()), "Koffi Yao")
+        self.assertEqual(first.get(self.guest.get_absolute_url()).status_code, 403)
+
+    def test_without_sms_no_recovery_offered(self):
+        self.event.plan.sms_reminders = False
+        self.event.plan.save()
+        open_link(Client(), self.guest)
+        resp = Client().get(self.guest.get_absolute_url())
+        self.assertNotContains(resp, "Récupérer mon carton", status_code=403)
+        self.assertContains(resp, "demandez à l'organisateur", status_code=403)
+
+    @override_settings(OTP_MAX_PER_IP_HOUR=1, OTP_MAX_PER_IP_DAY=1)
+    def test_guest_codes_are_not_limited_by_ip(self):
+        from accounts.models import PhoneCode
+
+        others = [Guest.objects.create(event=self.event, name=f"Invité {i}", phone=f"+22505000001{i:02d}") for i in range(3)]
+        for g in others:
+            Client().post(self.url, {"phone": g.phone})
+        self.assertEqual(PhoneCode.objects.filter(purpose=PhoneCode.Purpose.GUEST).count(), 3)
+
+    @override_settings(GUEST_SMS_CODES_DAILY_MAX=1)
+    def test_guest_cap_does_not_block_organizer_login(self):
+        from accounts.models import PhoneCode
+
+        Client().post(self.url, {"phone": "0500000010"})
+        Guest.objects.create(event=self.event, name="Ama", phone="+2250500000011")
+        resp = Client().post(self.url, {"phone": "0500000011"})
+        self.assertContains(resp, "Trop de codes demandés")
+        self.assertEqual(PhoneCode.objects.filter(purpose=PhoneCode.Purpose.GUEST).count(), 1)
+        Client().post(reverse("accounts:login"), {"phone": "0700000001"})
+        self.assertTrue(PhoneCode.objects.filter(purpose=PhoneCode.Purpose.LOGIN).exists())
+
+    def test_share_button_waits_for_published_invitations(self):
+        self.event.status = "brouillon"
+        self.event.save()
+        self.client.force_login(self.owner)
+        resp = self.client.get(reverse("events:overview", args=[self.event.slug]))
+        self.assertContains(resp, "Ouvrez d'abord les invitations")
         self.assertNotContains(resp, "Partager sur WhatsApp")

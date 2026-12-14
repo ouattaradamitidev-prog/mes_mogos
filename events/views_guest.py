@@ -59,8 +59,16 @@ def _access(request, token):
 def _refused(request, guest):
     """Page d'accueil (lien jamais ouvert) ou refus (ouvert ailleurs)."""
     if guest.device_hash:
-        return render(request, "events/guest/other_phone.html", {"event": guest.event}, status=403)
+        return _other_phone(request, guest)
     return render(request, "events/guest/welcome.html", {"event": guest.event, "guest": guest})
+
+
+def _other_phone(request, guest):
+    """Lien déjà ouvert ailleurs. Dans les formules avec SMS, l'invité qui a
+    un numéro peut récupérer son carton ici, avec un code."""
+    event = guest.event
+    recover = sends_sms(event) and bool(guest.phone)
+    return render(request, "events/guest/other_phone.html", {"event": event, "recover": recover}, status=403)
 
 
 @never_cache
@@ -71,7 +79,7 @@ def invitation(request, token):
             return redirect("events:invitation", token)
         response = redirect("events:invitation", token)
         if not guest_links.bind(request, response, guest):
-            return render(request, "events/guest/other_phone.html", {"event": guest.event}, status=403)
+            return _other_phone(request, guest)
         return response
 
     access = _access(request, token)
@@ -155,6 +163,8 @@ ALREADY_TAKEN = (
     "Le carton de ce numéro a déjà été ouvert sur un autre téléphone. Si c'est bien le vôtre, "
     "demandez aux organisateurs de vous renvoyer votre invitation."
 )
+MOVED = "Votre carton est maintenant sur ce téléphone."
+
 SMS_CODE = "votre code pour recevoir votre carton"
 
 
@@ -165,11 +175,11 @@ def _shared_event(request, token):
     raise Http404
 
 
-def _open_guest(request, guest):
+def _open_guest(request, guest, force=False):
     """Lie le carton à ce téléphone et ouvre la page de l'invité ; refus si
-    un autre téléphone l'a pris entre-temps."""
+    un autre téléphone l'a pris entre-temps (sauf force, après un code SMS)."""
     response = redirect("events:invitation", guest.link_token)
-    if guest_links.bind(request, response, guest):
+    if guest_links.bind(request, response, guest, force=force):
         return response
     return None
 
@@ -186,8 +196,8 @@ def join(request, token):
     form = GuestJoinForm(request.POST or None)
     if request.method == "POST" and not preview and form.is_valid():
         ip = limits.client_ip(request)
-        if guest_links.join_blocked(ip):
-            form.add_error(None, limits.MESSAGES[limits.LIMITED])
+        if guest_links.join_blocked(event, ip):
+            form.add_error(None, guest_links.JOIN_BLOCKED)
         else:
             phone = form.cleaned_data["phone"]
             guest = event.guests.filter(phone=phone).first()
@@ -196,12 +206,14 @@ def join(request, token):
                 form.add_error("phone", NOT_ON_LIST)
             elif guest_links.is_bound_here(request, guest):
                 return redirect("events:invitation", guest.link_token)
-            elif guest.device_hash:
+            elif guest.device_hash and not sends_sms(event):
                 guest_links.record_join_failure(event, ip)
                 form.add_error("phone", ALREADY_TAKEN)
             elif sends_sms(event):
                 # Formules avec SMS : le numéro est vérifié par un code, pour
-                # que personne ne prenne le carton d'un autre invité.
+                # que personne ne prenne le carton d'un autre invité. Le code
+                # prouve que le numéro est le sien : un carton déjà ouvert
+                # ailleurs (autre navigateur, nouveau téléphone) vient ici.
                 status = issue_code(request, phone, SMS_CODE, PhoneCode.Purpose.GUEST)
                 if status in (limits.OK, limits.TOO_SOON):
                     request.session[JOIN_KEY] = {"event": event.pk, "guest": guest.pk}
@@ -238,11 +250,11 @@ def join_verify(request, token):
     if request.method == "POST" and form.is_valid():
         if PhoneCode.verify(guest.phone, form.cleaned_data["code"], PhoneCode.Purpose.GUEST):
             request.session.pop(JOIN_KEY, None)
-            response = _open_guest(request, guest)
-            if response:
-                return response
-            messages.error(request, ALREADY_TAKEN)
-            return redirect("events:join", token)
+            moved = bool(guest.device_hash) and not guest_links.is_bound_here(request, guest)
+            response = _open_guest(request, guest, force=True)
+            if moved:
+                messages.info(request, MOVED)
+            return response
         form.add_error("code", limits.wrong_code_message(guest.phone))
     return render(request, "events/guest/join_verify.html", {"event": event, "form": form, "phone": guest.phone})
 

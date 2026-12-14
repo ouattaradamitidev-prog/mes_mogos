@@ -9,8 +9,17 @@ Avant chaque envoi, check_send() vérifie dans l'ordre :
   1. le numéro n'est pas bloqué (trop de codes faux en 24 h) ;
   2. le dernier code de cet usage a plus d'une minute ;
   3. ce numéro a reçu moins de N codes dans l'heure et dans la journée ;
-  4. cette adresse IP a demandé moins de N codes dans l'heure et la journée ;
-  5. pour un SMS, le plafond quotidien de la plateforme n'est pas atteint.
+  4. cette adresse IP a demandé moins de N codes dans l'heure et la journée
+     (sauf codes des invités, voir plus bas) ;
+  5. pour un SMS, le plafond quotidien n'est pas atteint : un pour les
+     connexions, un autre pour les codes des invités.
+
+Codes des invités (lien commun) : ils ne partent que vers des numéros de la
+liste d'un organisateur, déjà limités chacun par l'étape 3. Ils ne sont pas
+comptés par adresse IP : des centaines d'invités ouvrent le lien dans la
+même heure, souvent derrière la même adresse (réseau mobile, wifi de la
+salle). Ils ont leur propre plafond quotidien : un grand mariage ne peut pas
+empêcher les organisateurs de se connecter.
 """
 
 import logging
@@ -35,7 +44,9 @@ MESSAGES = {
 }
 WRONG_CODE = "Code incorrect ou expiré."
 
-SMS_PURPOSES = [PhoneCode.Purpose.LOGIN, PhoneCode.Purpose.PHONE_CHANGE, PhoneCode.Purpose.GUEST]
+ACCOUNT_SMS_PURPOSES = [PhoneCode.Purpose.LOGIN, PhoneCode.Purpose.PHONE_CHANGE]
+GUEST_PURPOSES = [PhoneCode.Purpose.GUEST]
+SMS_PURPOSES = ACCOUNT_SMS_PURPOSES + GUEST_PURPOSES
 
 
 def client_ip(request):
@@ -66,7 +77,7 @@ def check_send(request, phone, purpose):
     ):
         return LIMITED
     ip = client_ip(request)
-    if ip:
+    if ip and purpose not in GUEST_PURPOSES:
         by_ip = codes.filter(ip=ip)
         if (
             by_ip.filter(created_at__gte=hour).count() >= settings.OTP_MAX_PER_IP_HOUR
@@ -74,9 +85,12 @@ def check_send(request, phone, purpose):
         ):
             logger.warning("Limite d'envoi de codes atteinte pour l'IP %s", ip)
             return LIMITED
-    if purpose in SMS_PURPOSES:
-        if codes.filter(purpose__in=SMS_PURPOSES, created_at__gte=day).count() >= settings.SMS_CODES_DAILY_MAX:
-            logger.critical("Plafond quotidien de SMS atteint (%s) : envois suspendus", settings.SMS_CODES_DAILY_MAX)
+    for group, cap, label in (
+        (ACCOUNT_SMS_PURPOSES, settings.SMS_CODES_DAILY_MAX, "connexions"),
+        (GUEST_PURPOSES, settings.GUEST_SMS_CODES_DAILY_MAX, "invités"),
+    ):
+        if purpose in group and codes.filter(purpose__in=group, created_at__gte=day).count() >= cap:
+            logger.critical("Plafond quotidien de SMS (%s) atteint (%s) : envois suspendus", label, cap)
             return LIMITED
     return OK
 

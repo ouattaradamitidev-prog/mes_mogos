@@ -405,6 +405,8 @@ class Guest(models.Model):
     link_token = models.CharField(max_length=32, unique=True, default=new_link_token)
     device_hash = models.CharField(max_length=64, blank=True)
     opened_at = models.DateTimeField("ouvert le", null=True, blank=True)
+    # SMS « les photos sont en ligne » (formules avec SMS), une seule fois.
+    gallery_notified_at = models.DateTimeField("prévenu des photos le", null=True, blank=True, editable=False)
     table = models.CharField("table", max_length=30, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     ceremonies = models.ManyToManyField(Ceremony, through="GuestCeremony", related_name="guests")
