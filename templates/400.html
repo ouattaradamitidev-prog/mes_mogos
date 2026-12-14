@@ -6,6 +6,6 @@
   <h1>Demande incorrecte</h1>
   <p class="muted">La demande n'a pas pu être traitée. Rechargez la page et réessayez.</p>
   <p><a class="btn btn-primary" href="{% url 'home' %}">Retour à l'accueil</a>
-  {% if user.is_authenticated %}<a class="btn" href="{% url 'events:my_invitations' %}">Mes invitations</a>{% endif %}</p>
+  {% if user.is_authenticated %}<a class="btn" href="{% url 'events:dashboard' %}">Mes événements</a>{% endif %}</p>
 </section>
 {% endblock %}

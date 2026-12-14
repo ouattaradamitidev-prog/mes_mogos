@@ -1,0 +1,9 @@
+{% extends "events/guest/_layout.html" %}
+{% block title %}{{ event.title }}{% endblock %}
+{% block content %}
+<div class="narrow center">
+  <h1>{{ event.title }}</h1>
+  <p>Cette invitation a déjà été ouverte sur un autre téléphone.</p>
+  <p class="muted">Chaque invitation est personnelle et ne s'ouvre que sur un seul téléphone. Si c'est bien la vôtre (nouveau téléphone, autre navigateur, historique effacé), demandez à l'organisateur de vous renvoyer votre lien.</p>
+</div>
+{% endblock %}

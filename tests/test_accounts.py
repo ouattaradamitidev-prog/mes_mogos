@@ -32,9 +32,8 @@ class LoginTests(TestCase):
         code = last_code("+2250700000001")
         self.assertIsNotNone(code)
         resp = self.client.post(reverse("accounts:verify"), {"code": code})
-        # Un nouveau compte n'organise rien : il arrive sur ses invitations.
-        self.assertRedirects(resp, reverse("events:dashboard"), target_status_code=302)
-        self.assertRedirects(self.client.get(reverse("events:dashboard")), reverse("events:my_invitations"))
+        # Un nouveau compte n'organise rien encore : tableau de bord vide.
+        self.assertRedirects(resp, reverse("events:dashboard"))
         self.assertTrue(User.objects.filter(phone="+2250700000001").exists())
 
     def test_wrong_code_refused_and_attempts_limited(self):
@@ -55,18 +54,12 @@ class LoginTests(TestCase):
 @sms_memory
 class PhoneChangeTests(TestCase):
     def setUp(self):
-        from events.models import Guest
-
         from .helpers import make_event
 
         MemoryBackend.outbox.clear()
         self.user = User.objects.create_user("0700000001", "Awa Koné")
         self.event = make_event(self.user)
-        other = User.objects.create_user("0700000009", "Yao Kouassi")
-        self.other_event = make_event(other, title="Anniversaire de Yao")
-        self.guest = Guest.objects.create(
-            event=self.other_event, user=self.user, name="Awa Koné", phone=self.user.phone, status="confirme"
-        )
+        User.objects.create_user("0700000009", "Yao Kouassi")
         self.client.force_login(self.user)
         # Étape 1 : l'ancien numéro, sans code.
         self.client.post(reverse("accounts:phone_change"), {"phone": "07 00 00 00 01"})
@@ -75,13 +68,11 @@ class PhoneChangeTests(TestCase):
         self.client.post(reverse("accounts:phone_change"), {"phone": phone})
         return self.client.post(reverse("accounts:phone_change_verify"), {"code": last_code(normalize_phone(phone))})
 
-    def test_change_keeps_events_and_invitations(self):
+    def test_change_keeps_events(self):
         resp = self._change()
         self.assertRedirects(resp, reverse("events:dashboard"))
         self.user.refresh_from_db()
-        self.guest.refresh_from_db()
         self.assertEqual(self.user.phone, "+2250500000050")
-        self.assertEqual(self.guest.phone, "+2250500000050")
         self.assertEqual(list(self.user.owned_events.all()), [self.event])
         # L'ancien numéro est prévenu.
         self.assertTrue(any(p == "+2250700000001" and "remplacé" in m for p, m in MemoryBackend.outbox))
@@ -193,10 +184,7 @@ class RecoveryTests(TestCase):
             "0700000001", "Awa Koné", email="awa@example.com", email_verified_at=timezone.now()
         )
         self.event = make_event(self.user)
-        self.guest = Guest.objects.create(
-            event=make_event(User.objects.create_user("0700000009", "Yao Kouassi"), title="Anniversaire de Yao"),
-            user=self.user, name="Awa Koné", phone=self.user.phone, status="confirme",
-        )
+        User.objects.create_user("0700000009", "Yao Kouassi")  # numéro déjà pris par un autre compte
 
     def _email_code(self):
         import re
@@ -216,8 +204,7 @@ class RecoveryTests(TestCase):
         resp = self.client.post(reverse("accounts:recovery_confirm"), {"code": last_code("+2250500000050")})
         self.assertRedirects(resp, reverse("events:dashboard"))
         self.user.refresh_from_db()
-        self.guest.refresh_from_db()
-        self.assertEqual((self.user.phone, self.guest.phone), ("+2250500000050", "+2250500000050"))
+        self.assertEqual(self.user.phone, "+2250500000050")
         self.assertEqual(self.client.session["_auth_user_id"], str(self.user.pk))
         self.assertEqual(list(self.user.owned_events.all()), [self.event])
         # Ancien numéro et e-mail prévenus.
@@ -350,7 +337,7 @@ class EmailVerificationTests(TestCase):
         self.client.post(
             reverse("events:create"),
             {"organizer_name": "Awa Koné", "organizer_email": "Awa@Example.com", "accept_terms": "on",
-             "event_type": "mariage", "title": "Mariage d'Awa", "invite_mode": "ouvert",
+             "event_type": "mariage", "title": "Mariage d'Awa",
              "primary_color": "#333333", "secondary_color": "#eeeeee",
              "date": (date.today() + timedelta(days=30)).isoformat(), "time": "10:00", "venue": "Mairie de Cocody"},
         )

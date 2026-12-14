@@ -9,7 +9,7 @@
     {% for e in events %}<li><a href="{% url 'events:settings' e.slug %}">{{ e.title }}</a></li>{% endfor %}
   </ul>
   {% else %}
-  <p class="muted">Votre nom, votre numéro, votre adresse e-mail, vos inscriptions aux événements à venir et vos cartons seront supprimés. Les organisateurs ne vous verront plus dans leurs listes. Cette action est définitive.</p>
+  <p class="muted">Votre nom, votre numéro et votre adresse e-mail seront supprimés, et vous perdrez l'accès aux événements dont vous faites partie de l'équipe. Cette action est définitive.</p>
   <form method="post" class="form">{% csrf_token %}
     {{ form.as_div }}
     <button class="btn btn-danger btn-block">Supprimer définitivement mon compte</button>

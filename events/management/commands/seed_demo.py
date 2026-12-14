@@ -27,7 +27,7 @@ class Command(BaseCommand):
             return
         event = create_event(
             owner,
-            {"event_type": "mariage", "title": "Mariage Awa et Yao", "invite_mode": "ouvert",
+            {"event_type": "mariage", "title": "Mariage Awa et Yao",
              "message": "Nous serions heureux de vous compter parmi nous pour célébrer notre union.",
              "menu_options": "Poulet braisé, Poisson braisé, Végétarien"},
             plan=Plan.objects.get(code="premium"),
@@ -51,5 +51,5 @@ class Command(BaseCommand):
         for i, (name, comp) in enumerate([("Koffi Yao", 1), ("Adjoua Kouassi", 0), ("Mariam Traoré", 2)], start=10):
             g = Guest.objects.create(event=event, name=name, phone=f"+22505000000{i}", companions=comp, status="confirme")
             GuestCeremony.objects.create(guest=g, ceremony=reception)
-        Guest.objects.create(event=event, name="Tantie Brigitte", phone="+2250500000020", added_by_organizer=True)
+        Guest.objects.create(event=event, name="Tantie Brigitte")
         self.stdout.write(self.style.SUCCESS("Démo créée : /mariage-awa-et-yao/ — organisateur 07 00 00 00 01"))

@@ -1,0 +1,19 @@
+{% extends "events/guest/_layout.html" %}
+{% block title %}{{ event.title }}{% endblock %}
+{% block head %}{{ block.super }}
+<meta property="og:title" content="{{ event.title }}">
+<meta property="og:description" content="{{ event.vocabulary.invite_verb }} : entrez votre numéro pour recevoir votre {{ event.vocabulary.card|lower }}.">
+{% endblock %}
+{% block content %}
+{% if preview %}<p class="msg msg-warning">Aperçu organisateur : c'est la page que vos invités voient en ouvrant le lien commun.{% if event.status != "publie" %} Les invitations sont encore en brouillon.{% endif %}</p>{% endif %}
+<div class="narrow center">
+  <p class="event-greeting">{{ event.vocabulary.invite_verb }}</p>
+  <h1>{{ event.title }}</h1>
+  <p>Entrez votre numéro de téléphone pour recevoir votre {{ event.vocabulary.card|lower }}.</p>
+  <form method="post" class="form">{% csrf_token %}
+    {{ form.as_div }}
+    <button class="btn btn-event btn-block"{% if preview %} disabled{% endif %}>Recevoir mon {{ event.vocabulary.card|lower }}</button>
+  </form>
+  <p class="small muted">{% if sends_sms %}Vous recevrez un code par SMS pour confirmer ce numéro. {% endif %}Seuls les numéros de la liste des invités reçoivent un {{ event.vocabulary.card|lower }}. Il s'ouvrira ensuite uniquement sur ce téléphone.</p>
+</div>
+{% endblock %}

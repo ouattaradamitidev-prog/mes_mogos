@@ -1,5 +1,7 @@
 """Logique métier partagée par les vues, les commandes et les tests."""
 
+import logging
+
 from django.conf import settings
 from django.db import transaction
 from django.urls import reverse
@@ -7,6 +9,8 @@ from django.urls import reverse
 from accounts.sms import send_sms
 
 from .models import DEFAULT_CEREMONIES, Ceremony, Event, Guest, GuestCeremony, Plan
+
+logger = logging.getLogger(__name__)
 
 
 @transaction.atomic
@@ -34,9 +38,9 @@ def lock_event(event):
     """Verrouille la ligne de l'événement jusqu'à la fin de la transaction.
 
     Toute écriture qui change le nombre de personnes confirmées passe par
-    ce verrou : les inscriptions d'un même événement sont ainsi traitées
+    ce verrou : les réponses d'un même événement sont ainsi traitées
     l'une après l'autre, et la limite de la formule ne peut pas être
-    dépassée par deux inscriptions simultanées. À appeler dans
+    dépassée par deux réponses simultanées. À appeler dans
     transaction.atomic()."""
     Event.objects.select_for_update().filter(pk=event.pk).exists()
 
@@ -46,59 +50,44 @@ def absolute(request, path):
 
 
 @transaction.atomic
-def register_guest(event, user, data):
-    """Inscrit (ou met à jour) l'invité correspondant à cet utilisateur.
-
-    En mode « sur liste », l'invité doit avoir été ajouté par l'organisateur :
-    on rattache son inscription à la ligne existante. Renvoie (guest, erreur).
-    """
+def save_reply(guest, data):
+    """Enregistre la réponse de l'invité (présence, accompagnants, menu).
+    Renvoie un message d'erreur, ou None."""
+    event = guest.event
     lock_event(event)
-    guest = Guest.objects.select_for_update().filter(event=event, phone=user.phone).first()
-    if guest is None and event.invite_mode == Event.InviteMode.LIST:
-        return None, "Ce numéro n'est pas sur la liste des invités. Contactez l'organisateur."
-
+    guest = Guest.objects.select_for_update().get(pk=guest.pk)
     attending = data.get("attending", "oui") == "oui"
-    companions = data.get("companions", 0) if attending else 0
-
+    companions = (data.get("companions") or 0) if attending else 0
     if attending and event.exceeds_guest_limit(guest, 1 + companions):
-        return None, GUEST_LIMIT_ERROR
-
-    if guest is None:
-        guest = Guest(event=event, phone=user.phone)
-    guest.user = user
-    guest.name = data.get("name") or guest.name or user.name
+        return GUEST_LIMIT_ERROR
     guest.companions = companions
     guest.menu = data.get("menu", "") or ""
     guest.status = Guest.Status.CONFIRMED if attending else Guest.Status.DECLINED
-    guest.save()
-
-    if not user.name and guest.name:
-        user.name = guest.name
-        user.save(update_fields=["name"])
-
-    ceremonies = data.get("ceremonies")
-    if ceremonies is not None and not guest.added_by_organizer:
-        wanted = set(ceremonies)
-        guest.ceremony_links.exclude(ceremony__in=wanted).filter(arrived_at__isnull=True).delete()
-        for ceremony in wanted:
-            GuestCeremony.objects.get_or_create(guest=guest, ceremony=ceremony)
-    return guest, None
+    guest.save(update_fields=["companions", "menu", "status"])
+    return None
 
 
-def notify_registration(request, guest):
-    if guest.status != Guest.Status.CONFIRMED:
-        return
-    url = absolute(request, reverse("events:my_card", args=[guest.event.slug]))
-    send_sms(
-        guest.phone,
-        f"{guest.event.title} : votre présence est confirmée. Votre carton : {url}",
-    )
+def sends_sms(event):
+    """Les formules avec rappels SMS préviennent aussi les invités par SMS ;
+    les autres laissent l'organisateur leur écrire sur WhatsApp."""
+    return event.plan.sms_reminders
 
 
 def notify_gallery_published(request, event):
-    url = absolute(request, reverse("gallery:view", args=[event.slug]))
-    for guest in event.guests.filter(status=Guest.Status.CONFIRMED):
-        send_sms(guest.phone, f"{event.title} : les photos sont en ligne ! {url}")
+    """SMS « les photos sont en ligne », avec le lien personnel de chacun.
+    Renvoie le nombre de SMS envoyés (0 si la formule n'en prévoit pas)."""
+    if not sends_sms(event):
+        return 0
+    sent = 0
+    for guest in event.guests.filter(status=Guest.Status.CONFIRMED).exclude(phone=""):
+        url = absolute(request, reverse("events:guest_gallery", args=[guest.link_token]))
+        try:
+            send_sms(guest.phone, f"{event.title} : les photos sont en ligne ! {url}")
+        except Exception:
+            logger.exception("SMS galerie non envoyé (invité %s)", guest.pk)
+            continue
+        sent += 1
+    return sent
 
 
 def scan_result(guest, ceremony):

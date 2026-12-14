@@ -18,8 +18,12 @@ QR_SALT = "mesmogos.guest-qr"
 # Premiers segments des adresses fixes du site (config/urls.py) : un événement
 # qui en prendrait un serait masqué par la page du site. Vérifié par un test.
 RESERVED_SLUGS = {
-    "admin", "api", "compte", "conditions", "equipe-root", "hors-ligne", "m", "media", "static", "tableau",
+    "admin", "api", "compte", "conditions", "equipe-root", "e", "hors-ligne", "i", "m", "media", "static", "tableau",
 }
+
+
+def new_link_token():
+    return secrets.token_urlsafe(16)
 
 
 class EventType(models.TextChoices):
@@ -127,10 +131,6 @@ class Event(models.Model):
         PUBLISHED = "publie", "Publié"
         ARCHIVED = "archive", "Archivé"
 
-    class InviteMode(models.TextChoices):
-        OPEN = "ouvert", "Lien ouvert : toute personne qui a le lien peut s'inscrire"
-        LIST = "liste", "Sur liste : seuls les numéros que j'ajoute peuvent s'inscrire"
-
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="owned_events")
     event_type = models.CharField("type", max_length=20, choices=EventType.choices)
     title = models.CharField("titre", max_length=150)
@@ -154,11 +154,14 @@ class Event(models.Model):
     name_color = models.CharField("couleur du nom", max_length=7, default="#222222")
     plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="events")
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.DRAFT)
-    invite_mode = models.CharField("mode d'invitation", max_length=10, choices=InviteMode.choices, default=InviteMode.OPEN)
+    # Lien commun (/e/<share_token>/) que l'organisateur partage sur WhatsApp
+    # à tous ses invités : chacun y entre son numéro, et seuls les numéros de
+    # la liste reçoivent leur carton.
+    share_token = models.CharField(max_length=32, unique=True, default=new_link_token)
     menu_options = models.CharField(
         "choix de menu", max_length=255, blank=True, help_text="Séparés par des virgules. Vide = pas de choix."
     )
-    MAX_COMPANIONS = 10  # au-delà, la liste de choix de l'inscription devient énorme
+    MAX_COMPANIONS = 10  # au-delà, la liste de choix de la réponse devient énorme
     max_companions = models.PositiveSmallIntegerField(
         "accompagnants max par invité", default=2, validators=[MaxValueValidator(MAX_COMPANIONS)]
     )
@@ -223,7 +226,7 @@ class Event(models.Model):
         """Vrai si confirmer `guest` avec `seats` places (lui + accompagnants)
         dépasse la limite de la formule. Les places que cet invité occupe
         déjà (relues en base) ne sont pas comptées deux fois. À appeler
-        après lock_event() pour éviter que deux inscriptions simultanées
+        après lock_event() pour éviter que deux réponses simultanées
         passent toutes les deux."""
         limit = self.plan.max_guests
         if limit is None:
@@ -357,11 +360,6 @@ class Ceremony(models.Model):
     address = models.CharField("adresse", max_length=255, blank=True)
     latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
-    open_registration = models.BooleanField(
-        "ouverte à l'inscription par lien",
-        default=True,
-        help_text="Si décoché, seuls les invités que vous y ajoutez vous-même y sont conviés.",
-    )
     order = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
@@ -393,23 +391,31 @@ class Guest(models.Model):
         DECLINED = "refuse", "Refusé"
 
     event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="guests")
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="guest_entries"
-    )
     name = models.CharField("nom", max_length=150)
-    phone = models.CharField("téléphone", max_length=20)
+    # Facultatif : sans numéro, l'invité reçoit son lien par WhatsApp de la
+    # main de l'organisateur, mais aucun SMS (rappel, photos).
+    phone = models.CharField("téléphone", max_length=20, blank=True)
     companions = models.PositiveSmallIntegerField("accompagnants", default=0)
     menu = models.CharField("menu", max_length=100, blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     qr_token = models.CharField(max_length=32, unique=True, default=new_qr_token)
+    # Lien personnel (/i/<link_token>/) : il sert de clé, sans compte. Il est
+    # lié au premier téléphone qui l'ouvre : device_hash est l'empreinte du
+    # cookie de ce téléphone (jamais le cookie lui-même).
+    link_token = models.CharField(max_length=32, unique=True, default=new_link_token)
+    device_hash = models.CharField(max_length=64, blank=True)
+    opened_at = models.DateTimeField("ouvert le", null=True, blank=True)
     table = models.CharField("table", max_length=30, blank=True)
-    added_by_organizer = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     ceremonies = models.ManyToManyField(Ceremony, through="GuestCeremony", related_name="guests")
 
     class Meta:
         ordering = ["name"]
-        constraints = [models.UniqueConstraint(fields=["event", "phone"], name="guest_unique_phone_per_event")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["event", "phone"], condition=~models.Q(phone=""), name="guest_unique_phone_per_event"
+            )
+        ]
         verbose_name = "invité"
 
     def __str__(self):
@@ -418,6 +424,24 @@ class Guest(models.Model):
     @property
     def seats(self):
         return 1 + self.companions
+
+    def get_absolute_url(self):
+        return reverse("events:invitation", args=[self.link_token])
+
+    def replace_link(self):
+        """Nouveau lien et nouveau QR code : l'ancien lien, et le carton qui
+        a pu circuler avec, ne valent plus rien."""
+        self.link_token = new_link_token()
+        self.qr_token = new_qr_token()
+        self.device_hash = ""
+        self.opened_at = None
+        self.save(update_fields=["link_token", "qr_token", "device_hash", "opened_at"])
+
+    def release_device(self):
+        """Même lien, mais il pourra être ouvert sur un autre téléphone."""
+        self.device_hash = ""
+        self.opened_at = None
+        self.save(update_fields=["device_hash", "opened_at"])
 
     @property
     def qr_payload(self):
@@ -431,6 +455,19 @@ class Guest(models.Model):
             return signing.Signer(salt=QR_SALT).unsign(payload.strip())
         except signing.BadSignature:
             return None
+
+
+class JoinFailure(models.Model):
+    """Numéro refusé sur le lien commun (absent de la liste, carton déjà
+    pris). Limite les essais en série pour deviner qui est invité ; purgé
+    après 7 jours (l'adresse IP est une donnée personnelle)."""
+
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="+")
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = "numéro refusé sur le lien commun"
 
 
 class GuestCeremony(models.Model):

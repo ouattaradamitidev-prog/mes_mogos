@@ -117,6 +117,7 @@ class PhoneCode(models.Model):
         RECOVERY = "recuperation", "Récupération du compte (e-mail)"
         EMAIL_VERIFY = "email", "Confirmation de l'adresse e-mail"
         DEVICE = "appareil", "Connexion depuis un nouvel appareil (e-mail)"
+        GUEST = "invite", "Carton d'un invité, lien commun (SMS)"
 
     phone = models.CharField(max_length=20, db_index=True)
     purpose = models.CharField("usage", max_length=20, choices=Purpose.choices, default=Purpose.LOGIN)

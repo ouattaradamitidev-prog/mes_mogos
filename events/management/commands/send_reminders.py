@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from accounts.sms import send_sms
 from events.models import Ceremony, Event, GuestCeremony, Guest
+from events.services import absolute
 
 logger = logging.getLogger("mesmogos")
 
@@ -23,22 +24,23 @@ class Command(BaseCommand):
         tomorrow = timezone.localdate() + timedelta(days=1)
         ceremonies = Ceremony.objects.filter(
             date=tomorrow, event__status=Event.Status.PUBLISHED, event__plan__sms_reminders=True
-        ).select_related("event")
+        ).select_related("event__plan")
         sent = failed = 0
         for ceremony in ceremonies:
             links = GuestCeremony.objects.filter(ceremony=ceremony, guest__status=Guest.Status.CONFIRMED).select_related("guest")
             when = f" à {ceremony.time.strftime('%Hh%M')}" if ceremony.time else ""
             where = f", {ceremony.venue}" if ceremony.venue else ""
-            for link in links.filter(reminded_at__isnull=True):
+            card = "Votre carton, à présenter à l'entrée" if ceremony.event.plan.qr_codes else "Votre invitation"
+            for link in links.filter(reminded_at__isnull=True).exclude(guest__phone=""):
                 # Réservé avant l'envoi : une commande lancée deux fois (cron
                 # en double, relance après erreur) n'envoie pas deux rappels.
                 if not GuestCeremony.objects.filter(pk=link.pk, reminded_at__isnull=True).update(reminded_at=timezone.now()):
                     continue
                 try:
+                    url = absolute(None, link.guest.get_absolute_url())
                     send_sms(
                         link.guest.phone,
-                        f"Rappel : {ceremony.event.title} - {ceremony.name} demain{when}{where}. "
-                        "Pensez à votre carton avec QR code.",
+                        f"Rappel : {ceremony.event.title} - {ceremony.name} demain{when}{where}. {card} : {url}",
                     )
                 except Exception:
                     # Fournisseur en erreur : réservation annulée pour que la

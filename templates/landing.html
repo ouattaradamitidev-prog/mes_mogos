@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ PLATFORM_NAME }} — invitations, cartons avec QR code et galeries photo</title>
-<meta name="description" content="{{ PLATFORM_NAME }} : invitez vos proches par un simple lien WhatsApp. Chaque invité s'inscrit, télécharge son carton avec QR code, puis retrouve les photos du photographe. Mariage, anniversaire, baptême, funérailles.">
+<meta name="description" content="{{ PLATFORM_NAME }} : invitez vos proches par un simple lien WhatsApp. Un lien partagé à vos invités : chacun entre son numéro, et s'il est sur votre liste, répond et télécharge son carton, puis retrouve les photos du photographe. Mariage, anniversaire, baptême, funérailles.">
 <meta name="robots" content="index, follow">
 <meta name="author" content="{{ STUDIO_NAME }}">
 <meta property="og:title" content="{{ PLATFORM_NAME }} — vos proches, invités en un lien">
@@ -35,11 +35,7 @@
     <a href="#tarifs" data-draw-line>Tarifs<span class="dl"></span></a>
     <a href="#faq" data-draw-line>Questions<span class="dl"></span></a>
     {% if user.is_authenticated %}
-      {% if is_organizer %}
       <a href="{% url 'events:dashboard' %}" data-draw-line>Mes événements<span class="dl"></span></a>
-      {% else %}
-      <a href="{% url 'events:my_invitations' %}" data-draw-line>Mes invitations<span class="dl"></span></a>
-      {% endif %}
     {% else %}
       <a href="{% url 'accounts:login' %}" data-draw-line>Connexion<span class="dl"></span></a>
     {% endif %}
@@ -55,7 +51,7 @@
     <div class="hero-card" id="heroCard" aria-hidden="true"><div class="hero-media" id="heroMedia"></div></div>
     <div class="hero-content">
       <h1 class="h-hero" data-text-reveal="chars" data-font-weight-hover data-rest="700" data-near="200" data-radius="400">Invitez vos<br><span class="alt" data-font-weight-hover data-rest="300" data-near="800" data-radius="400">môgôs</span> en un lien</h1>
-      <p class="para hero-sub" data-text-reveal="lines">Un lien sur WhatsApp, et chaque invité s'inscrit, télécharge son carton avec QR code, puis retrouve les photos du photographe. Rien à installer.</p>
+      <p class="para hero-sub" data-text-reveal="lines">Un lien sur WhatsApp : chaque invité de votre liste entre son numéro, répond et télécharge son carton, puis retrouve les photos du photographe. Ni compte, rien à installer.</p>
       <div class="hero-ctas">
         <a class="reel" href="{% url 'events:create' %}" data-draw-line="always">
           <span class="reel-t">Créer mon événement<span class="dl"></span></span>
@@ -80,9 +76,9 @@
     </div>
     <ol class="steps" data-scroll-reveal="element">
       <li class="step" style="--c:var(--butter)"><span class="step-n">1</span><span class="step-who">Vous</span><h3 class="card-h">Créez l'événement</h3><p class="para">Mariage, anniversaire, baptême, funérailles : choisissez le type, les cérémonies et votre carton.</p></li>
-      <li class="step" style="--c:var(--sky)"><span class="step-n">2</span><span class="step-who">Vous</span><h3 class="card-h">Partagez le lien</h3><p class="para">Un clic pour l'envoyer sur WhatsApp. Ou réservez l'accès aux seuls numéros de votre liste.</p></li>
-      <li class="step" style="--c:var(--pink)"><span class="step-n">3</span><span class="step-who">Vos invités</span><h3 class="card-h">Ils s'inscrivent</h3><p class="para">Nom, téléphone, accompagnants : trois champs et un code SMS. Leur carton personnel arrive aussitôt.</p></li>
-      <li class="step" style="--c:var(--sage)"><span class="step-n">4</span><span class="step-who">Le jour J</span><h3 class="card-h">On scanne à l'entrée</h3><p class="para">Votre accueil scanne les QR codes avec son téléphone, même quand le réseau est mauvais.</p></li>
+      <li class="step" style="--c:var(--sky)"><span class="step-n">2</span><span class="step-who">Vous</span><h3 class="card-h">Partagez le lien</h3><p class="para">Collez votre liste d'invités, puis un clic ouvre WhatsApp : choisissez vos contacts ou vos groupes et envoyez.</p></li>
+      <li class="step" style="--c:var(--pink)"><span class="step-n">3</span><span class="step-who">Vos invités</span><h3 class="card-h">Ils répondent</h3><p class="para">Ils ouvrent le lien et entrent leur numéro : s'ils sont sur votre liste, ils disent s'ils viennent et leur carton à leur nom s'affiche aussitôt.</p></li>
+      <li class="step" style="--c:var(--sage)"><span class="step-n">4</span><span class="step-who">Le jour J</span><h3 class="card-h">On scanne à l'entrée</h3><p class="para">Selon la formule, votre accueil scanne les QR codes avec son téléphone, même quand le réseau est mauvais.</p></li>
       <li class="step" style="--c:var(--tomato)"><span class="step-n">5</span><span class="step-who">Après</span><h3 class="card-h">Les photos arrivent</h3><p class="para">Le photographe dépose ses images, vous les validez, vos invités les retrouvent avec le même lien.</p></li>
     </ol>
   </section>
@@ -148,7 +144,7 @@
             <span style="--p:#ef4a23"></span><span style="--p:#ffd46e"></span><span style="--p:#f6a9c2"></span><span style="--p:#b9c48a"></span>
             <span style="--p:#faf3e4"></span><span style="--p:#141110"></span><span style="--p:#ef4a23"></span><span style="--p:#ffd46e"></span>
           </div>
-          <em class="lock" data-momentum>Invités inscrits seulement</em>
+          <em class="lock" data-momentum>Vos invités seulement</em>
         </div>
       </article>
       <article class="tile w3" style="--c:var(--pink)" data-scroll-reveal="element">
@@ -190,7 +186,7 @@
         </div>
         <p class="eyebrow-m" data-scroll-reveal="lines">Ceux que vous aimez, au même endroit</p>
         <h2 class="h-sec h-team" data-scroll-reveal="chars" data-font-weight-hover data-rest="700" data-near="200" data-radius="400"><span class="alt" data-font-weight-hover data-rest="300" data-near="800" data-radius="400">Voici</span> vos<br><span class="alt" data-font-weight-hover data-rest="300" data-near="800" data-radius="400">môgôs</span></h2>
-        <p class="para" data-scroll-reveal="lines">« Môgô », c'est la personne en dioula ; vos môgôs, ce sont vos proches. La tantie sans smartphone ? Vous l'inscrivez vous-même et vous imprimez son carton.</p>
+        <p class="para" data-scroll-reveal="lines">« Môgô », c'est la personne en dioula ; vos môgôs, ce sont vos proches. La tantie sans smartphone ? Vous répondez pour elle et vous imprimez son carton.</p>
       </div>
     </div>
     <div class="team-photos" id="teamPhotos"></div>
@@ -232,11 +228,11 @@
         <h2 class="h-sec" data-scroll-reveal="chars" data-font-weight-hover data-rest="700" data-near="200" data-radius="400">Vos <span class="alt" data-font-weight-hover data-rest="300" data-near="800" data-radius="400">questions</span></h2>
       </div>
       <div class="faq-list" data-scroll-reveal="element">
-        <details open><summary>Mes invités doivent-ils installer une application ?</summary><p class="para">Non. Ils ouvrent le lien reçu sur WhatsApp, s'inscrivent avec leur numéro et un code SMS, et téléchargent leur carton. Tout se passe dans le navigateur du téléphone.</p></details>
+        <details open><summary>Mes invités doivent-ils installer une application ?</summary><p class="para">Non, et pas de compte. Ils ouvrent le lien reçu sur WhatsApp, entrent leur numéro (confirmé par un code SMS dans les formules avec SMS), répondent et téléchargent leur carton. Tout se passe dans le navigateur du téléphone.</p></details>
         <details><summary>Puis-je utiliser mon propre carton ?</summary><p class="para">Oui. Envoyez l'image faite par votre graphiste ou sur Canva, placez le QR code et le nom d'un glisser-déposer : chaque invité reçoit ce carton avec son QR code personnel.</p></details>
-        <details><summary>Et si quelqu'un partage son carton ?</summary><p class="para">Le QR code contient un identifiant aléatoire et signé, jamais le nom ni le numéro. Au deuxième passage, l'accueil voit une alerte orange avec l'heure du premier scan.</p></details>
+        <details><summary>Et si le lien arrive chez quelqu'un qui n'est pas invité ?</summary><p class="para">Il ne reçoit rien : seuls les numéros de votre liste obtiennent un carton, et chaque carton ne s'ouvre que sur le premier téléphone qui l'a pris. Dans les formules avec SMS, le numéro est en plus confirmé par un code. Vous pouvez autoriser un nouveau téléphone ou remplacer le lien d'un invité. Avec les QR codes, un carton ne laisse passer qu'une fois : au deuxième passage, l'accueil voit une alerte orange avec l'heure du premier scan.</p></details>
         <details><summary>Il n'y a pas de réseau sur le lieu ?</summary><p class="para">La liste des invités est chargée sur le téléphone de l'accueil avant l'événement. Le scan fonctionne hors ligne et se synchronise dès que le réseau revient.</p></details>
-        <details><summary>Qui peut voir les photos ?</summary><p class="para">Seuls les invités inscrits, après connexion par code SMS. Chaque image est vérifiée à l'ouverture, ses liens expirent après quelques heures, et la galerie n'est jamais indexée par les moteurs de recherche.</p></details>
+        <details><summary>Qui peut voir les photos ?</summary><p class="para">Seuls vos invités confirmés, depuis leur carton, et votre équipe. Chaque image est vérifiée à l'ouverture, ses liens expirent après quelques heures, et la galerie n'est jamais indexée par les moteurs de recherche.</p></details>
         <details><summary>Ça convient aussi aux funérailles ?</summary><p class="para">Oui : modèles sobres, vocabulaire adapté (on parle de faire-part et de programme), galerie désactivable. Veillée, levée du corps, inhumation et retrait de deuil sont proposés d'office.</p></details>
         <details><summary>Comment je paie ?</summary><p class="para">Par Mobile Money ou par carte bancaire, une seule fois par événement. La diaspora peut payer depuis l'étranger pour un événement au pays.</p></details>
       </div>

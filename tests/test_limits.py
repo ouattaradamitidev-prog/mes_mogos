@@ -54,20 +54,6 @@ class SendLimitTests(TestCase):
         self.assertContains(resp, limits.MESSAGES[limits.LIMITED])
         self.assertEqual(len(MemoryBackend.outbox), 2)
 
-    @override_settings(OTP_MAX_PER_IP_HOUR=1)
-    def test_guest_registration_is_limited_too(self):
-        from .helpers import make_event, make_user
-
-        event = make_event(make_user("0700000099"))
-        reception = event.ceremonies.get(name="Réception")
-        data = {"name": "Koffi Yao", "attending": "oui", "companions": 0, "ceremonies": [reception.pk]}
-        url = reverse("events:register", args=[event.slug])
-        self.client.post(url, {**data, "phone": "0500000001"}, REMOTE_ADDR="203.0.113.9")
-        self.client.session.flush()
-        resp = self.client.post(url, {**data, "phone": "0500000002"}, REMOTE_ADDR="203.0.113.9")
-        self.assertContains(resp, limits.MESSAGES[limits.LIMITED])
-        self.assertEqual(sms_to("+2250500000002"), [])
-
 
 @sms_memory
 class LockTests(TestCase):

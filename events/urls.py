@@ -1,11 +1,12 @@
 from django.urls import include, path
 
-from . import payments, views_organizer as org, views_public as pub, views_scan as scan
+from . import payments, views_guest as guest, views_organizer as org, views_scan as scan
 
 app_name = "events"
 
-# Espace organisateur sous /tableau/ ; pages publiques des événements à la
-# racine du site (mesmogos.ci/mariage-awa-et-yao/), déclarées en dernier.
+# Espace organisateur sous /tableau/ ; pages des invités sous /i/<jeton>/
+# (lien personnel) ; aperçu et couverture d'un événement à la racine du site
+# (mesmogos.ci/mariage-awa-et-yao/), déclarés en dernier.
 organizer = [
     path("", org.dashboard, name="dashboard"),
     path("nouveau/", org.event_create, name="create"),
@@ -27,6 +28,8 @@ organizer = [
     path("<slug:slug>/invites/export.xlsx", org.guests_export, name="guests_export"),
     path("<slug:slug>/invites/<int:pk>/", org.guest_edit, name="guest_edit"),
     path("<slug:slug>/invites/<int:pk>/carton.<str:fmt>", org.guest_card, name="guest_card"),
+    path("<slug:slug>/invites/<int:pk>/lien/", org.guest_link, name="guest_link"),
+    path("<slug:slug>/lien-commun/", org.share_link_replace, name="share_link_replace"),
     path("<slug:slug>/equipe/", org.members, name="members"),
     path("<slug:slug>/formule/", org.plans, name="plans"),
     path("<slug:slug>/formule/<slug:code>/payer/", org.pay, name="pay"),
@@ -38,14 +41,15 @@ organizer = [
 ]
 
 public = [
-    # Sous /compte/ (adresse réservée) pour ne pas entrer en conflit avec un slug.
-    path("compte/invitations/", pub.my_invitations, name="my_invitations"),
-    path("<slug:slug>/", pub.public_page, name="public"),
-    path("<slug:slug>/couverture/", pub.cover, name="cover"),
-    path("<slug:slug>/inscription/", pub.register, name="register"),
-    path("<slug:slug>/inscription/valider/", pub.register_finish, name="register_finish"),
-    path("<slug:slug>/mon-carton/", pub.my_card, name="my_card"),
-    path("<slug:slug>/mon-carton.<str:fmt>", pub.my_card_file, name="my_card_file"),
+    path("e/<str:token>/", guest.join, name="join"),
+    path("e/<str:token>/code/", guest.join_verify, name="join_verify"),
+    path("e/<str:token>/code/renvoyer/", guest.join_resend, name="join_resend"),
+    path("i/<str:token>/", guest.invitation, name="invitation"),
+    path("i/<str:token>/reponse/", guest.reply, name="reply"),
+    path("i/<str:token>/carton.<str:fmt>", guest.card_file, name="card_file"),
+    path("i/<str:token>/photos/", guest.gallery, name="guest_gallery"),
+    path("<slug:slug>/", guest.preview, name="public"),
+    path("<slug:slug>/couverture/", guest.cover, name="cover"),
 ]
 
 urlpatterns = [path("tableau/", include(organizer))] + public

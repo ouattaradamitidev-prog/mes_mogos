@@ -35,7 +35,7 @@ MESSAGES = {
 }
 WRONG_CODE = "Code incorrect ou expiré."
 
-SMS_PURPOSES = [PhoneCode.Purpose.LOGIN, PhoneCode.Purpose.PHONE_CHANGE]
+SMS_PURPOSES = [PhoneCode.Purpose.LOGIN, PhoneCode.Purpose.PHONE_CHANGE, PhoneCode.Purpose.GUEST]
 
 
 def client_ip(request):

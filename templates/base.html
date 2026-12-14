@@ -15,17 +15,13 @@
   <script src="{% static 'vendor/htmx-2.0.4.min.js' %}" defer></script>
   <script src="{% static 'js/app.js' %}" defer></script>
 </head>
-<body class="{% block body_class %}{% endblock %}"{% if user.is_authenticated %} data-sw-url="{% url 'app_sw' %}"{% endif %} hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+<body class="{% block body_class %}{% endblock %}"{% if user.is_authenticated or register_sw %} data-sw-url="{% url 'app_sw' %}"{% endif %} hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   {% block header %}
   <header class="topbar">
     <a class="brand" href="{% url 'home' %}">{{ PLATFORM_NAME }}</a>
     <nav>
       {% if user.is_authenticated %}
-        {% if is_organizer %}
         <a class="nav-main" href="{% url 'events:dashboard' %}">Mes événements</a>
-        {% else %}
-        <a class="nav-main" href="{% url 'events:my_invitations' %}">Mes invitations</a>
-        {% endif %}
         <button type="button" class="linklike" id="install-app" hidden>Installer l'app</button>
         <form method="post" action="{% url 'accounts:logout' %}" class="inline">{% csrf_token %}<button class="linklike">Déconnexion</button></form>
       {% else %}

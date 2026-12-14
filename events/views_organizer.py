@@ -2,6 +2,7 @@
 
 import io
 from datetime import timedelta
+from urllib.parse import quote
 
 from django.conf import settings
 from django.contrib import messages
@@ -20,7 +21,7 @@ from accounts import limits
 from accounts.email_check import send_email_code
 from accounts.phone import normalize_phone
 
-from . import cards
+from . import cards, guest_links
 from .forms import (
     BulkGuestForm,
     CardPlacementForm,
@@ -31,27 +32,23 @@ from .forms import (
     MemberInviteForm,
     OrganizerGuestForm,
 )
-from .models import Ceremony, Event, EventMember, Guest, GuestCeremony, MemberInvite, Payment, Plan
+from .models import Ceremony, Event, EventMember, Guest, GuestCeremony, MemberInvite, Payment, Plan, new_link_token
 from .permissions import MANAGE, OWNER, PAY, PHOTOGRAPHER, SCAN, events_for, get_event_for_role, roles_by_event, roles_for
 from .retention import archive_event
-from .services import absolute, create_event, lock_event
+from .services import absolute, create_event, lock_event, sends_sms
 
 
 @login_required
 def dashboard(request):
-    """Tableau de bord : réservé à ceux qui organisent, photographient ou
-    contrôlent au moins un événement. Un simple invité est renvoyé vers
-    ses invitations."""
-    if not request.user.is_superuser and not events_for(request.user).exists():
-        return redirect("events:my_invitations")
+    """Tableau de bord : les événements que l'on organise, photographie ou
+    contrôle. Les invités, eux, n'ont pas de compte."""
     events = events_for(request.user).select_related("plan").annotate(
         n_confirmed=Count("guests", filter=Q(guests__status=Guest.Status.CONFIRMED))
     )
     events = list(events)
     roles = roles_by_event(request.user, events)  # une requête, pas une par événement
     rows = [(e, roles[e.pk]) for e in events]
-    invitations = Guest.objects.filter(user=request.user).select_related("event")
-    return render(request, "events/dashboard.html", {"rows": rows, "invitations": invitations})
+    return render(request, "events/dashboard.html", {"rows": rows})
 
 
 @login_required
@@ -96,8 +93,10 @@ def event_overview(request, slug):
         agg = links.aggregate(n=Count("id"), comp=Sum("guest__companions"), arrived=Count("id", filter=Q(arrived_at__isnull=False)))
         per_ceremony.append({"ceremony": c, "guests": agg["n"], "people": (agg["n"] or 0) + (agg["comp"] or 0), "arrived": agg["arrived"]})
 
-    public_url = absolute(request, event.get_absolute_url())
-    share_text = f"{event.title} — inscrivez-vous et recevez votre carton : {public_url}"
+    links = event.guests.aggregate(
+        total=Count("id"), opened=Count("id", filter=~Q(device_hash="")), no_phone=Count("id", filter=Q(phone=""))
+    )
+    share_url = absolute(request, reverse("events:join", args=[event.share_token]))
     return render(
         request,
         "events/overview.html",
@@ -107,8 +106,9 @@ def event_overview(request, slug):
             "totals": totals,
             "headcount": event.confirmed_headcount(),
             "per_ceremony": per_ceremony,
-            "public_url": public_url,
-            "share_text": share_text,
+            "links": links,
+            "share_url": share_url,
+            "share_whatsapp": "https://wa.me/?text=" + quote(guest_links.share_text(event, share_url)),
         },
     )
 
@@ -271,8 +271,28 @@ def guests(request, slug):
     q = request.GET.get("q", "").strip()
     if q:
         qs = qs.filter(Q(name__icontains=q) | Q(phone__icontains=q))
+    kinds = dict(guest_links.MESSAGES)
+    if not (event.plan.gallery and event.gallery_enabled and event.gallery_published):
+        kinds.pop("photos")
+    kind = request.GET.get("message")
+    kind = kind if kind in kinds else "invitation"
+    rows = []
+    for g in qs:
+        url = absolute(request, reverse("events:guest_gallery", args=[g.link_token]) if kind == "photos" else g.get_absolute_url())
+        rows.append((g, url, guest_links.whatsapp_url(g, guest_links.message_text(kind, g, url))))
     template = "events/_guest_rows.html" if request.headers.get("HX-Request") else "events/guests.html"
-    return render(request, template, {"event": event, "guests": qs, "status": status, "q": q, "statuses": Guest.Status.choices})
+    context = {
+        "event": event,
+        "rows": rows,
+        "status": status,
+        "q": q,
+        "statuses": Guest.Status.choices,
+        "kinds": kinds.items(),
+        "kind": kind,
+        "sends_sms": sends_sms(event),
+        "no_phone": event.guests.filter(phone="").count() if sends_sms(event) else 0,
+    }
+    return render(request, template, context)
 
 
 @login_required
@@ -286,7 +306,7 @@ def guest_edit(request, slug, pk=None):
             messages.success(request, "Invité retiré.")
             return redirect("events:guests", slug)
         # Validation (limite d'invités) et enregistrement sous le verrou de
-        # l'événement, comme pour les inscriptions des invités.
+        # l'événement, comme pour les réponses des invités.
         with transaction.atomic():
             lock_event(event)
             saved = False
@@ -298,45 +318,80 @@ def guest_edit(request, slug, pk=None):
         if saved:
             messages.success(request, "Invité enregistré.")
             return redirect("events:guests", slug)
-    return render(request, "events/guest_edit.html", {"event": event, "form": form, "guest": guest})
+    link = absolute(request, guest.get_absolute_url()) if guest else None
+    return render(request, "events/guest_edit.html", {"event": event, "form": form, "guest": guest, "link": link})
+
+
+@login_required
+@require_POST
+def share_link_replace(request, slug):
+    """Nouveau lien commun : l'ancien ne mène plus nulle part. Les cartons
+    déjà ouverts restent valables (ils ont leur propre lien)."""
+    event = get_event_for_role(request, slug, MANAGE)
+    event.share_token = new_link_token()
+    event.save(update_fields=["share_token"])
+    messages.success(request, "Nouveau lien commun créé : l'ancien ne marche plus. Partagez le nouveau.")
+    return redirect("events:overview", slug)
+
+
+@login_required
+@require_POST
+def guest_link(request, slug, pk):
+    """Autoriser un autre téléphone (même lien) ou remplacer le lien."""
+    event = get_event_for_role(request, slug, MANAGE)
+    guest = get_object_or_404(Guest, pk=pk, event=event)
+    if request.POST.get("action") == "remplacer":
+        guest.replace_link()
+        messages.success(request, f"Nouveau lien créé pour {guest.name} : l'ancien lien et l'ancien carton ne valent plus rien. Envoyez-lui le nouveau.")
+    else:
+        guest.release_device()
+        messages.success(request, f"Le lien de {guest.name} pourra être ouvert sur un autre téléphone (le prochain qui l'ouvre).")
+    return redirect("events:guest_edit", slug, pk)
 
 
 def _import_guests(event, text, name_max):
-    """Ajoute les invités collés (« Nom, numéro » par ligne) en une seule
-    transaction : tout ou rien, quelques requêtes au lieu de 6 par ligne.
-    Renvoie (nombre ajouté, messages d'erreur par ligne)."""
+    """Ajoute les invités collés (« Nom, numéro » par ligne, numéro
+    facultatif) en une seule transaction : tout ou rien, quelques requêtes
+    au lieu de 6 par ligne. Renvoie (nombre ajouté, messages d'erreur par
+    ligne)."""
     errors, rows = [], []
     for n, line in enumerate(text.splitlines(), start=1):
         if not line.strip():
             continue
-        name, _, phone = line.rpartition(",")
-        name = name.strip()
+        name, comma, phone = line.rpartition(",")
+        if not comma:
+            name, phone = line, ""
+        name, phone = name.strip(), phone.strip()
         if len(name) > name_max:
             # Sans ce contrôle, PostgreSQL refuserait l'enregistrement.
             errors.append(f"Ligne {n} : nom trop long ({name_max} caractères au plus)")
             continue
-        try:
-            phone = normalize_phone(phone)
-        except ValidationError as exc:
-            errors.append(f"Ligne {n} : {exc.messages[0]}")
+        if phone:
+            try:
+                phone = normalize_phone(phone)
+            except ValidationError as exc:
+                errors.append(f"Ligne {n} : {exc.messages[0]}")
+                continue
+        if not (name or phone):
             continue
         rows.append((n, name or phone, phone))
 
     with transaction.atomic():
-        lock_event(event)  # comme les inscriptions : la limite ne peut pas être dépassée à deux
-        known = set(event.guests.values_list("phone", flat=True))
+        lock_event(event)  # comme les réponses : la limite ne peut pas être dépassée à deux
+        known = set(event.guests.exclude(phone="").values_list("phone", flat=True))
         cap = event.guest_list_cap()
-        room = None if cap is None else max(cap - len(known), 0)
+        room = None if cap is None else max(cap - event.guests.count(), 0)
         new = []
         for n, name, phone in rows:
-            if phone in known:
+            if phone and phone in known:
                 errors.append(f"Ligne {n} : numéro déjà dans la liste")
                 continue
             if room is not None and len(new) >= room:
                 errors.insert(0, f"Liste pleine ({cap} personnes au plus avec la formule {event.plan.name}) : import arrêté à la ligne {n}.")
                 break
-            known.add(phone)
-            new.append(Guest(event=event, name=name, phone=phone, added_by_organizer=True))
+            if phone:
+                known.add(phone)
+            new.append(Guest(event=event, name=name, phone=phone))
         guests = Guest.objects.bulk_create(new, batch_size=500)
         ceremonies = list(event.ceremonies.all())
         GuestCeremony.objects.bulk_create(
@@ -353,6 +408,13 @@ def guests_bulk(request, slug):
     if request.method == "POST" and form.is_valid():
         created, errors = _import_guests(event, form.cleaned_data["lines"], name_max)
         messages.success(request, f"{created} invité(s) ajouté(s), conviés à toutes les cérémonies. Ajustez-les au besoin.")
+        no_phone = event.guests.filter(phone="").count()
+        if no_phone:
+            messages.warning(
+                request,
+                f"{no_phone} invité(s) sans numéro : ils ne pourront pas recevoir leur carton par le lien commun. "
+                "Ajoutez leur numéro, ou envoyez-leur leur lien personnel.",
+            )
         for err in errors[:10]:
             messages.warning(request, err)
         return redirect("events:guests", slug)
@@ -380,13 +442,20 @@ def guests_export(request, slug):
     wb = Workbook()
     ws = wb.active
     ws.title = "Invités"
-    ws.append(["Nom", "Téléphone", "Statut", "Accompagnants", "Places", "Menu", "Table"] + [c.name for c in ceremonies])
+    ws.append(
+        ["Nom", "Téléphone", "Statut", "Accompagnants", "Places", "Menu", "Table", "Lien personnel", "Lien ouvert"]
+        + [c.name for c in ceremonies]
+    )
     _as_plain_text(ws[1])  # noms de cérémonies saisis par l'organisateur
     links = {}
     for link in GuestCeremony.objects.filter(guest__event=event):
         links[(link.guest_id, link.ceremony_id)] = link
     for g in event.guests.all():
-        row = [g.name, g.phone, g.get_status_display(), g.companions, g.seats, g.menu, g.table]
+        row = [
+            g.name, g.phone, g.get_status_display(), g.companions, g.seats, g.menu, g.table,
+            absolute(request, g.get_absolute_url()),
+            timezone.localtime(g.opened_at).strftime("%d/%m/%Y %H:%M") if g.opened_at else "Non",
+        ]
         for c in ceremonies:
             link = links.get((g.id, c.id))
             row.append("" if not link else ("Arrivé " + timezone.localtime(link.arrived_at).strftime("%H:%M") if link.arrived_at else "Invité"))

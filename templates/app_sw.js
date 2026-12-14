@@ -1,7 +1,7 @@
 /* Service worker du site (portée « / »), voir events/views_app.py.
  * - Fichiers du site : gardés sur le téléphone, servis sans réseau.
- * - Carton de l'invité (page et image) : demandé au serveur d'abord, la
- *   dernière copie est gardée et montrée sans réseau.
+ * - Page de l'invité (/i/<jeton>/) et image de son carton : demandées au
+ *   serveur d'abord, la dernière copie est gardée et montrée sans réseau.
  * - Autres pages : toujours le réseau ; sans réseau, page « hors ligne ».
  * - Rien d'autre n'est gardé (tableau de bord, galerie, paiements…).
  */
@@ -9,8 +9,8 @@
 const OFFLINE = {{ offline_url }};
 const ASSETS = {{ assets }};{% endautoescape %}
 const CARDS = "mesmogos-cartes";
-const CARD_PAGE = /^\/[^/]+\/mon-carton\/$/;
-const CARD_IMAGE = /^\/[^/]+\/mon-carton\.png$/;
+const CARD_PAGE = /^\/i\/[^/]+\/$/;
+const CARD_IMAGE = /^\/i\/[^/]+\/carton\.png$/;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -39,12 +39,13 @@ function card(request) {
       return caches.open(CARDS).then((cache) => {
         if (response.ok && !redirected) {
           cache.put(request, response.clone());
-        } else if (redirected || response.status === 404) {
-          // Plus d'accès à ce carton (invitation retirée, autre compte) :
-          // la copie gardée est effacée, page et image (avec son QR code).
+        } else if (redirected || response.status === 403 || response.status === 404) {
+          // Plus d'accès à ce carton (invité retiré, lien remplacé ou lié à
+          // un autre téléphone) : la copie gardée est effacée, page et image
+          // (avec son QR code).
           const path = new URL(request.url).pathname;
           cache.delete(request);
-          if (CARD_PAGE.test(path)) cache.delete(new URL(path.replace(/\/$/, ".png"), self.location.origin).href);
+          if (CARD_PAGE.test(path)) cache.delete(new URL(path + "carton.png", self.location.origin).href);
         }
         return response;
       });

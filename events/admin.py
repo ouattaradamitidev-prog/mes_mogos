@@ -33,11 +33,11 @@ class EventAdmin(admin.ModelAdmin):
 
 @admin.register(Guest)
 class GuestAdmin(admin.ModelAdmin):
-    list_display = ["name", "phone", "event", "status", "companions", "created_at"]
+    list_display = ["name", "phone", "event", "status", "companions", "opened_at", "created_at"]
     list_filter = ["status"]
     search_fields = ["name", "phone", "event__title"]
-    raw_id_fields = ["event", "user"]
-    readonly_fields = ["qr_token"]
+    raw_id_fields = ["event"]
+    readonly_fields = ["qr_token", "link_token", "device_hash", "opened_at"]
 
 
 @admin.register(Plan)

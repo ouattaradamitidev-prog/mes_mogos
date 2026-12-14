@@ -1,15 +1,17 @@
-{% for g in guests %}
+{% for g, url, wa in rows %}
 <tr>
   <td>{{ g.name }}{% if g.table %} <span class="chip">Table {{ g.table }}</span>{% endif %}</td>
-  <td class="nowrap">{{ g.phone }}</td>
+  <td class="nowrap">{{ g.phone|default:"—" }}</td>
   <td><span class="chip chip-{{ g.status }}">{{ g.get_status_display }}</span></td>
   <td>{{ g.seats }}</td>
   <td class="small">{% for c in g.ceremonies.all %}{{ c.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+  <td class="small nowrap">{% if g.opened_at %}Ouvert le {{ g.opened_at|date:"j/m H:i" }}{% else %}Pas encore ouvert{% endif %}</td>
   <td class="nowrap">
+    <a class="btn btn-small btn-whatsapp" target="_blank" rel="noopener" href="{{ wa }}">WhatsApp</a>
     <a href="{% url 'events:guest_edit' event.slug g.pk %}">Modifier</a>
     {% if g.status == "confirme" %}· <a href="{% url 'events:guest_card' event.slug g.pk 'pdf' %}">Carton</a>{% endif %}
   </td>
 </tr>
 {% empty %}
-<tr><td colspan="6" class="muted">Aucun invité pour l'instant.</td></tr>
+<tr><td colspan="7" class="muted">Aucun invité pour l'instant.</td></tr>
 {% endfor %}

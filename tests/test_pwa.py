@@ -4,11 +4,13 @@ page hors ligne."""
 import json
 
 from django.contrib.staticfiles import finders
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
 from PIL import Image
 
-from .helpers import make_user
+from events.models import Guest
+
+from .helpers import make_event, make_user, open_link
 
 
 class PwaTests(TestCase):
@@ -45,12 +47,24 @@ class PwaTests(TestCase):
         self.assertIn("/static/css/app.css", body)
         self.assertRegex(body, r'const CACHE = "mesmogos-app-[0-9a-f]{12}";')
 
-    def test_service_worker_registered_only_for_signed_in_users(self):
+    def test_service_worker_registered_for_accounts_and_opened_invitations(self):
         self.assertNotIn("data-sw-url", self.client.get(reverse("accounts:login")).content.decode())
-        self.client.force_login(make_user("0700000001", "Awa Koné"))
-        html = self.client.get(reverse("events:my_invitations")).content.decode()
+        owner = make_user("0700000001", "Awa Koné")
+        self.client.force_login(owner)
+        html = self.client.get(reverse("events:dashboard")).content.decode()
         self.assertIn('data-sw-url="/sw.js"', html)
         self.assertIn('id="install-app"', html)
+        # Invité sans compte : sa page (et son carton) restent sur le téléphone.
+        guest = Guest.objects.create(event=make_event(owner), name="Koffi Yao")
+        phone = Client()
+        self.assertNotIn("data-sw-url", phone.get(guest.get_absolute_url()).content.decode())  # pas encore ouvert
+        open_link(phone, guest)
+        self.assertIn('data-sw-url="/sw.js"', phone.get(guest.get_absolute_url()).content.decode())
+
+    def test_service_worker_keeps_guest_pages(self):
+        body = self.client.get(reverse("app_sw")).content.decode()
+        self.assertIn(r"const CARD_PAGE = /^\/i\/[^/]+\/$/;", body)
+        self.assertIn(r"const CARD_IMAGE = /^\/i\/[^/]+\/carton\.png$/;", body)
 
     def test_offline_page_has_nothing_personal(self):
         """Gardée sur le téléphone à l'installation : ni nom, ni jeton."""
@@ -61,7 +75,11 @@ class PwaTests(TestCase):
         self.assertNotIn("csrfmiddlewaretoken", html)
         self.assertNotIn("forget-scan.js", html)  # n'effacerait pas les cartons hors ligne
 
-    def test_logged_out_pages_forget_saved_cards(self):
+    def test_logged_out_pages_forget_scan_data_but_keep_guest_cards(self):
+        """Les invités n'ont pas de compte : leurs cartons gardés ne doivent
+        pas être effacés par les pages vues sans être connecté."""
         with open(finders.find("js/forget-scan.js"), encoding="utf-8") as fh:
-            self.assertIn('"mesmogos-cartes"', fh.read())
+            body = fh.read()
+        self.assertIn('"mesmogos-scan-"', body)
+        self.assertNotIn('"mesmogos-cartes"', body)
         self.assertIn("forget-scan.js", self.client.get(reverse("accounts:login")).content.decode())

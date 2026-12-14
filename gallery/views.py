@@ -16,8 +16,9 @@ from django.utils.text import slugify
 from django.views.decorators.http import require_POST
 
 from events.models import Event, Guest
-from events.permissions import MANAGE, UPLOAD, get_event_for_role, guest_for, roles_for
-from events.services import notify_gallery_published
+from events import guest_links
+from events.permissions import MANAGE, UPLOAD, get_event_for_role, roles_for
+from events.services import notify_gallery_published, sends_sms
 
 from .images import SAFE_TYPES, PhotoRejected, build_variants, detect_media
 from .models import Album, Media
@@ -41,13 +42,16 @@ def gallery_expires_at(event):
     return add_months(event.gallery_first_published_at, event.plan.retention_months)
 
 
-def can_view_gallery(user, event):
-    if not user.is_authenticated:
-        return False
-    if user.is_superuser or roles_for(user, event) & UPLOAD:
+def can_view_gallery(request, event):
+    """L'équipe de l'événement (compte), ou un invité confirmé dont le lien
+    personnel est ouvert sur ce téléphone, une fois la galerie publiée."""
+    user = request.user
+    if user.is_authenticated and (user.is_superuser or roles_for(user, event) & UPLOAD):
         return True
-    guest = guest_for(user, event)
-    return bool(guest and guest.status == Guest.Status.CONFIRMED and event.gallery_published)
+    if not event.gallery_published or event.status != Event.Status.PUBLISHED:
+        return False
+    guest = guest_links.guest_on_this_device(request, event)
+    return bool(guest and guest.status == Guest.Status.CONFIRMED)
 
 
 def media_url(media, variant):
@@ -178,9 +182,14 @@ def manage(request, slug):
             )
             Event.objects.filter(pk=event.pk).update(gallery_published_at=now)
             event.refresh_from_db()
-            if first:
-                notify_gallery_published(request, event)
-                messages.success(request, "Galerie publiée. Les invités ont été prévenus par SMS.")
+            if first and sends_sms(event):
+                sent = notify_gallery_published(request, event)
+                messages.success(request, f"Galerie publiée. {sent} invité(s) prévenu(s) par SMS.")
+            elif first:
+                messages.success(
+                    request,
+                    "Galerie publiée. Prévenez vos invités sur WhatsApp : dans la liste des invités, choisissez le message « Photos ».",
+                )
             else:
                 messages.success(request, "Galerie republiée (les invités avaient déjà été prévenus).")
         elif action == "unpublish":
@@ -195,7 +204,7 @@ def manage(request, slug):
     return render(
         request,
         "gallery/manage.html",
-        {"event": event, "albums": albums, "expires_at": gallery_expires_at(event)},
+        {"event": event, "albums": albums, "expires_at": gallery_expires_at(event), "sends_sms": sends_sms(event)},
     )
 
 
@@ -270,22 +279,12 @@ def download_zip(request, slug):
 # --- Invités : consultation -------------------------------------------------
 
 
-def view(request, slug):
-    from events.views_public import _visible_event
-
-    event = _visible_event(request, slug)
-    if not _gallery_available(event):
-        raise Http404
-    if not request.user.is_authenticated:
-        return redirect(f"{reverse('accounts:login')}?next={request.path}")
+def gallery_page(request, event, back=None):
+    """Page des photos, pour l'équipe (view) comme pour les invités (lien
+    personnel, events.views_guest.gallery). L'accès est vérifié avant."""
     expires_at = gallery_expires_at(event)
     if expires_at and expires_at < timezone.now():
         return render(request, "gallery/expired.html", {"event": event})
-    if not can_view_gallery(request.user, event):
-        if not event.gallery_published and guest_for(request.user, event):
-            return render(request, "gallery/not_yet.html", {"event": event})
-        messages.info(request, "La galerie est réservée aux invités inscrits.")
-        return redirect("events:register", slug)
     albums = []
     for album in event.albums.prefetch_related("media"):
         items = [
@@ -300,7 +299,17 @@ def view(request, slug):
         ]
         if items:
             albums.append((album, items))
-    return render(request, "gallery/view.html", {"event": event, "albums": albums, "expires_at": expires_at})
+    return render(request, "gallery/view.html", {"event": event, "albums": albums, "expires_at": expires_at, "back": back})
+
+
+@login_required
+def view(request, slug):
+    """La galerie telle que la voient les invités, pour l'équipe. Les
+    invités, eux, y arrivent par leur lien personnel."""
+    event = get_event_for_role(request, slug, UPLOAD)
+    if not _gallery_available(event):
+        raise Http404
+    return gallery_page(request, event, back=reverse("gallery:manage", args=[slug]))
 
 
 def media_file(request, token):
@@ -313,7 +322,7 @@ def media_file(request, token):
         raise Http404
     media = get_object_or_404(Media.objects.select_related("album__event__plan"), pk=pk)
     event = media.album.event
-    if not can_view_gallery(request.user, event):
+    if not can_view_gallery(request, event):
         raise Http404
     if media.hidden and not roles_for(request.user, event) & UPLOAD:
         raise Http404

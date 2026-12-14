@@ -8,11 +8,11 @@
   if (!window.caches) return;
   caches.open("mesmogos-cartes").then(function (cache) {
     return cache.keys().then(function (requests) {
-      var pages = requests.filter(function (r) { return /\/mon-carton\/$/.test(new URL(r.url).pathname); });
+      var pages = requests.filter(function (r) { return /^\/i\/[^/]+\/$/.test(new URL(r.url).pathname); });
       return Promise.all(pages.map(function (r) {
         return cache.match(r).then(function (resp) { return resp.text(); }).then(function (html) {
           var title = new DOMParser().parseFromString(html, "text/html").title || new URL(r.url).pathname;
-          return { url: r.url, title: title.replace(/\s+—\s+mon carton.*$/i, "") };
+          return { url: r.url, title: title };
         });
       }));
     });

@@ -3,7 +3,7 @@
 {% block content %}
 <a class="small muted" href="{% url 'events:overview' event.slug %}">← {{ event.title }}</a>
 <h1>Dépôt des photos{% if video %} et vidéos{% endif %}</h1>
-<p class="small muted">Espace utilisé : {{ used|filesizeformat }}{% if limit %} sur {{ limit|filesizeformat }}{% endif %}. En déposant, vous acceptez que ces images soient montrées aux invités inscrits, avec votre crédit.</p>
+<p class="small muted">Espace utilisé : {{ used|filesizeformat }}{% if limit %} sur {{ limit|filesizeformat }}{% endif %}. En déposant, vous acceptez que ces images soient montrées aux invités confirmés, avec votre crédit.</p>
 
 <div id="uploader" data-url="{% url 'gallery:upload_file' event.slug %}">
   <label>Album

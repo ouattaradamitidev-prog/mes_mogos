@@ -1,0 +1,13 @@
+{% extends "events/guest/_layout.html" %}
+{% block title %}{{ event.title }} — ma réponse{% endblock %}
+{% block content %}
+<div class="narrow">
+  <a class="small" href="{% url 'events:invitation' guest.link_token %}">← {{ event.title }}</a>
+  <h1>Ma réponse</h1>
+  <form method="post" class="form">{% csrf_token %}
+    <p class="required-note">Les champs marqués <span class="req">*</span> sont obligatoires.</p>
+    {{ form.as_div }}
+    <button class="btn btn-event btn-block">Enregistrer</button>
+  </form>
+</div>
+{% endblock %}

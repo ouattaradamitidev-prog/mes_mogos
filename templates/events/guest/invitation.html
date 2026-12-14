@@ -1,0 +1,64 @@
+{% extends "events/guest/_layout.html" %}
+{% block title %}{{ event.title }}{% endblock %}
+{% block content %}
+{% if preview %}<p class="msg msg-warning">Aperçu organisateur{% if sample %} avec un invité fictif{% endif %} : ce lien n'est pas lié à votre téléphone.{% if event.status != "publie" %} Les invitations sont encore en brouillon.{% endif %}</p>{% endif %}
+<section class="event-hero">
+  {% if event.cover %}<div class="cover-wrap"><img class="cover" src="{% url 'events:cover' event.slug %}" alt=""></div>{% endif %}
+  <p class="event-greeting">{{ guest.name }}, {{ event.vocabulary.invite_verb|lower }}</p>
+  <h1>{{ event.title }}</h1>
+  {% if event.message %}<p class="event-message">{{ event.message|linebreaksbr }}</p>{% endif %}
+  {% if first.date and event.vocabulary.countdown %}
+    <p class="countdown" data-date="{{ first.date|date:'Y-m-d' }}T{{ first.time|time:'H:i'|default:'00:00' }}"></p>
+  {% endif %}
+</section>
+
+<section class="cta">
+  {% if guest.status == "confirme" %}
+    <h2>Votre {{ event.vocabulary.card|lower }}</h2>
+    {% if sample %}
+      <img class="card-preview" src="{% url 'events:card_preview' event.slug %}" alt="Exemple de carton">
+    {% else %}
+      <img class="card-preview" src="{% url 'events:card_file' guest.link_token 'png' %}" alt="Carton de {{ guest.name }}">
+      <div class="btn-row">
+        <a class="btn btn-event" href="{% url 'events:card_file' guest.link_token 'png' %}" download>Télécharger l'image</a>
+        <a class="btn" href="{% url 'events:card_file' guest.link_token 'pdf' %}">Télécharger le PDF</a>
+      </div>
+    {% endif %}
+    <p class="small muted">Votre présence est confirmée{% if guest.companions %}, avec {{ guest.companions }} accompagnant(s){% endif %}. Cette page reste sur ce téléphone : elle s'affiche même sans réseau, le jour J.</p>
+    {% if event.plan.qr_codes %}<p class="small muted">Présentez le QR code à l'entrée. Il ne vaut que pour : {% for c in ceremonies %}{{ c.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+    <a class="small" href="{% url 'events:reply' guest.link_token %}">Modifier ma réponse</a>
+  {% elif guest.status == "refuse" %}
+    <p>Vous avez indiqué ne pas pouvoir venir. Merci pour votre réponse.</p>
+    <a class="small" href="{% url 'events:reply' guest.link_token %}">Modifier ma réponse</a>
+  {% else %}
+    <h2>{{ event.vocabulary.rsvp }}</h2>
+    <form method="post" action="{% url 'events:reply' guest.link_token %}" class="form">{% csrf_token %}
+      {{ form.as_div }}
+      <button class="btn btn-event btn-block">Envoyer ma réponse</button>
+    </form>
+  {% endif %}
+  {% if gallery_open and guest.status == "confirme" %}
+    <a class="btn btn-block mt" href="{% url 'events:guest_gallery' guest.link_token %}">Voir les photos</a>
+  {% endif %}
+</section>
+
+<section class="program">
+  <h2>Programme</h2>
+  {% for c in ceremonies %}
+  <div class="card ceremony">
+    <h3>{{ c.name }}</h3>
+    <p>{{ c.date|date:"l j F Y"|default:"Date à préciser" }}{% if c.time %} · {{ c.time|time:"H\hi" }}{% endif %}</p>
+    {% if c.venue %}<p class="muted">{{ c.venue }}{% if c.address %}, {{ c.address }}{% endif %}</p>{% endif %}
+    {% if c.maps_url %}<a href="{{ c.maps_url }}" target="_blank" rel="noopener">Voir le plan</a>{% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script nonce="{{ csp_nonce }}">
+(function(){var el=document.querySelector('.countdown');if(!el)return;var t=new Date(el.dataset.date);
+function tick(){var d=t-new Date();if(d<=0){el.textContent="C'est le grand jour !";return;}
+var j=Math.floor(d/864e5),h=Math.floor(d%864e5/36e5),m=Math.floor(d%36e5/6e4);
+el.textContent="{{ event.vocabulary.countdown }} "+j+" j "+h+" h "+m+" min";}tick();setInterval(tick,30000);})();
+</script>
+{% endblock %}

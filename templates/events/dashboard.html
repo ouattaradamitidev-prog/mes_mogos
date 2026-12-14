@@ -19,17 +19,8 @@
   {% endfor %}
 </div>
 {% else %}
-<p class="muted">Vous n'organisez encore aucun événement.</p>
+<p class="muted">Vous n'organisez encore aucun événement. Invité à un événement ? Ouvrez simplement le lien reçu sur WhatsApp : pas besoin de compte.</p>
 {% endif %}
 
-
-{% if invitations %}
-<h2>Mes invitations</h2>
-<ul class="list">
-  {% for g in invitations %}
-  <li><a href="{% url 'events:my_card' g.event.slug %}">{{ g.event.title }}</a> <span class="chip">{{ g.get_status_display }}</span></li>
-  {% endfor %}
-</ul>
-{% endif %}
 {% include "accounts/_account_links.html" with hide_email_hint=True %}
 {% endblock %}

@@ -318,7 +318,7 @@ class RetentionTests(TestCase):
         self.assertEqual(self.event.status, "archive")
         self.guest.refresh_from_db()
         self.assertEqual(self.guest.name, "Invité")
-        self.assertTrue(self.guest.phone.startswith("anon-"))
+        self.assertEqual((self.guest.phone, self.guest.device_hash), ("", ""))
 
     def test_cover_and_card_image_are_deleted(self):
         from django.core.files.base import ContentFile

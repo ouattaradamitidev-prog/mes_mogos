@@ -39,12 +39,8 @@ def blocking_events(user):
 
 @transaction.atomic
 def anonymize_user(user):
-    from events.models import Event, EventMember, Guest
+    from events.models import EventMember
 
-    # Inscriptions aux événements en cours : retirées des listes (les
-    # événements archivés ont déjà été anonymisés par purge_expired).
-    Guest.objects.filter(user=user).exclude(event__status=Event.Status.ARCHIVED).delete()
-    Guest.objects.filter(user=user).update(user=None)
     EventMember.objects.filter(user=user).delete()
     PhoneCode.objects.filter(phone=user.phone).delete()
     user.phone = f"supprime-{user.pk}"
@@ -90,7 +86,6 @@ def inactive_users(now=None):
         User.objects.filter(is_active=True, is_staff=False)
         .filter(Q(last_login__lt=limit) | Q(last_login__isnull=True, date_joined__lt=limit))
         .exclude(owned_events__in=active_event_ids)
-        .exclude(guest_entries__event__in=active_event_ids)
         .exclude(memberships__event__in=active_event_ids)
         .distinct()
     )

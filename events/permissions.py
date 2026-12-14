@@ -9,7 +9,7 @@ from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 
-from .models import Event, EventMember, Guest
+from .models import Event, EventMember
 
 OWNER = "proprietaire"
 COORG = EventMember.Role.COORGANIZER
@@ -64,13 +64,6 @@ def get_event_for_role(request, slug, allowed):
     if event.status == Event.Status.ARCHIVED and request.method not in ("GET", "HEAD", "OPTIONS"):
         raise EventArchived("Cet événement est archivé : il ne peut plus être modifié.")
     return event
-
-
-def guest_for(user, event):
-    """L'inscription de cet utilisateur à cet événement, ou None."""
-    if not user.is_authenticated:
-        return None
-    return Guest.objects.filter(event=event, user=user).first()
 
 
 def events_for(user):

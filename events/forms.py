@@ -46,10 +46,9 @@ class EventCreateForm(forms.ModelForm):
 
     class Meta:
         model = Event
-        fields = ["event_type", "title", "message", "primary_color", "secondary_color", "invite_mode"]
+        fields = ["event_type", "title", "message", "primary_color", "secondary_color"]
         widgets = {
             "event_type": forms.RadioSelect,
-            "invite_mode": forms.RadioSelect,
             "message": forms.Textarea(attrs={"rows": 3}),
             "primary_color": ColorInput,
             "secondary_color": ColorInput,
@@ -192,13 +191,11 @@ class EventSettingsForm(forms.ModelForm):
             "primary_color",
             "secondary_color",
             "card_template",
-            "invite_mode",
             "menu_options",
             "max_companions",
             "gallery_enabled",
         ]
         widgets = {
-            "invite_mode": forms.RadioSelect,
             "message": forms.Textarea(attrs={"rows": 3}),
             "primary_color": ColorInput,
             "secondary_color": ColorInput,
@@ -242,7 +239,7 @@ class EventSettingsForm(forms.ModelForm):
 class CeremonyForm(forms.ModelForm):
     class Meta:
         model = Ceremony
-        fields = ["name", "date", "time", "venue", "address", "latitude", "longitude", "open_registration", "order"]
+        fields = ["name", "date", "time", "venue", "address", "latitude", "longitude", "order"]
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
@@ -269,18 +266,21 @@ class PhoneField(forms.CharField):
             raise forms.ValidationError(exc.messages)
 
 
-class GuestRegistrationForm(forms.Form):
-    """Inscription par l'invité lui-même : 3 champs essentiels, le reste est
-    optionnel."""
+class GuestJoinForm(forms.Form):
+    """Lien commun : l'invité entre le numéro sous lequel les organisateurs
+    l'ont mis sur leur liste."""
+
+    phone = PhoneField(label="Votre numéro de téléphone")
+
+
+class GuestReplyForm(forms.Form):
+    """Réponse de l'invité, depuis son lien personnel. Son nom, son numéro
+    et ses cérémonies sont ceux que l'organisateur a saisis."""
 
     ATTEND_CHOICES = [("oui", "Je serai là"), ("non", "Je ne pourrai pas venir")]
 
     required_css_class = "required"
 
-    name = forms.CharField(
-        label="Votre nom complet", max_length=150, help_text="Prénom et nom, pour que l'organisateur vous reconnaisse."
-    )
-    phone = PhoneField(label="Votre numéro de téléphone")
     attending = forms.ChoiceField(label="", choices=ATTEND_CHOICES, widget=forms.RadioSelect, initial="oui")
     # Obligatoire si l'invité vient (contrôlé dans clean) : pas de valeur
     # par défaut, l'invité choisit lui-même.
@@ -289,20 +289,12 @@ class GuestRegistrationForm(forms.Form):
         bound_field_class=MarkedRequiredBoundField,
         help_text="Personnes qui viennent avec vous, vous non compris.",
     )
-    # Au moins une si l'invité vient (contrôlé dans clean).
-    ceremonies = forms.ModelMultipleChoiceField(
-        label="Cérémonies auxquelles vous assisterez",
-        queryset=Ceremony.objects.none(),
-        widget=forms.CheckboxSelectMultiple,
-        required=False,
-        bound_field_class=MarkedRequiredBoundField,
-    )
     menu = forms.ChoiceField(label="Menu", required=False)
 
-    def __init__(self, *args, event, guest=None, user=None, **kwargs):
+    def __init__(self, *args, event, **kwargs):
         kwargs.setdefault("label_suffix", "")  # l'astérisque suit le libellé
         super().__init__(*args, **kwargs)
-        self.event, self.guest = event, guest
+        self.event = event
         if event.max_companions:
             self.fields["companions"].choices = [("", "— Choisissez —")] + [
                 (i, str(i)) for i in range(min(event.max_companions, Event.MAX_COMPANIONS) + 1)
@@ -312,25 +304,10 @@ class GuestRegistrationForm(forms.Form):
             self.fields["companions"].choices = [(0, "0")]
             self.fields["companions"].widget = forms.HiddenInput()
             self.fields["companions"].initial = 0
-        if user and user.is_authenticated:
-            # Numéro déjà vérifié : on ne le redemande pas.
-            del self.fields["phone"]
-        if guest and guest.added_by_organizer:
-            # L'organisateur a déjà choisi ses cérémonies.
-            del self.fields["ceremonies"]
-        else:
-            qs = event.ceremonies.filter(open_registration=True)
-            self.fields["ceremonies"].queryset = qs
-            if qs.count() <= 1:
-                self.fields["ceremonies"].widget = forms.MultipleHiddenInput()
-                self.fields["ceremonies"].initial = list(qs.values_list("pk", flat=True))
         if event.menu_choices:
             self.fields["menu"].choices = [("", "—")] + [(m, m) for m in event.menu_choices]
         else:
             del self.fields["menu"]
-
-    def clean_name(self):
-        return clean_full_name(self.cleaned_data["name"])
 
     def clean(self):
         data = super().clean()
@@ -338,20 +315,16 @@ class GuestRegistrationForm(forms.Form):
             self.add_error("companions", "Indiquez combien de personnes vous accompagnent (0 si vous venez seul(e)).")
         if data.get("attending") != "oui":
             data["companions"] = 0
-        if data.get("attending") == "oui" and "ceremonies" in self.fields and not data.get("ceremonies"):
-            qs = self.fields["ceremonies"].queryset
-            if qs.count() == 1:
-                data["ceremonies"] = list(qs)
-            else:
-                self.add_error("ceremonies", "Choisissez au moins une cérémonie.")
         return data
 
 
 class OrganizerGuestForm(forms.ModelForm):
-    """Ajout ou modification d'un invité par l'organisateur (y compris pour
-    une personne âgée qui ne s'inscrit pas elle-même)."""
+    """Ajout ou modification d'un invité par l'organisateur."""
 
-    phone = PhoneField()
+    phone = PhoneField(
+        required=False,
+        help_text="Facultatif. Sert à ouvrir WhatsApp sur la bonne conversation et, selon la formule, aux SMS.",
+    )
 
     class Meta:
         model = Guest
@@ -367,7 +340,9 @@ class OrganizerGuestForm(forms.ModelForm):
             self.fields["ceremonies"].initial = list(event.ceremonies.values_list("pk", flat=True))
 
     def clean_phone(self):
-        phone = self.cleaned_data["phone"]
+        phone = self.cleaned_data["phone"] or ""
+        if not phone:
+            return phone
         qs = Guest.objects.filter(event=self.event, phone=phone)
         if self.instance.pk:
             qs = qs.exclude(pk=self.instance.pk)
@@ -389,8 +364,6 @@ class OrganizerGuestForm(forms.ModelForm):
     def save(self, commit=True):
         guest = super().save(commit=False)
         guest.event = self.event
-        if not guest.pk:
-            guest.added_by_organizer = True
         guest.save()
         # Passe par le modèle intermédiaire pour garder arrived_at existant.
         wanted = set(self.cleaned_data["ceremonies"])
@@ -407,8 +380,8 @@ class BulkGuestForm(forms.Form):
     MAX_LINES = 1000
 
     lines = forms.CharField(
-        label="Une ligne par invité : Nom, téléphone",
-        widget=forms.Textarea(attrs={"rows": 8, "placeholder": "Awa Koné, 07 00 00 00 01\nYao Kouassi, 05 00 00 00 02"}),
+        label="Une ligne par invité : Nom, téléphone (facultatif)",
+        widget=forms.Textarea(attrs={"rows": 8, "placeholder": "Awa Koné, 07 00 00 00 01\nYao Kouassi, 05 00 00 00 02\nTantie Adjoua"}),
     )
 
     def clean_lines(self):

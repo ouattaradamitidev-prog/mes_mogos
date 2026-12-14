@@ -4,7 +4,7 @@
 <ul class="list">
   {% for c in event.ceremonies.all %}
   <li class="row-between">
-    <div><strong>{{ c.name }}</strong><br><span class="small muted">{{ c.date|date:"l j F Y"|default:"Date à préciser" }}{% if c.time %} à {{ c.time|time:"H\hi" }}{% endif %}{% if c.venue %} · {{ c.venue }}{% endif %}{% if not c.open_registration %} · sur invitation de l'organisateur{% endif %}</span></div>
+    <div><strong>{{ c.name }}</strong><br><span class="small muted">{{ c.date|date:"l j F Y"|default:"Date à préciser" }}{% if c.time %} à {{ c.time|time:"H\hi" }}{% endif %}{% if c.venue %} · {{ c.venue }}{% endif %}</span></div>
     <a class="btn btn-small" href="{% url 'events:ceremony_edit' event.slug c.pk %}">Modifier</a>
   </li>
   {% empty %}<li class="muted">Aucune cérémonie.</li>

@@ -1,2 +1,4 @@
 {% extends "base.html" %}
-{% block content %}<div class="narrow center"><h1>{{ event.title }}</h1><p>Les photos ne sont pas encore en ligne. Vous recevrez un SMS dès leur publication.</p></div>{% endblock %}
+{% block head %}{% include "events/_event_theme.html" %}{% endblock %}
+{% block body_class %}event-page{% endblock %}
+{% block content %}<div class="narrow center">{% if back %}<a class="small" href="{{ back }}">← {{ event.title }}</a>{% endif %}<h1>{{ event.title }}</h1><p>Les photos ne sont pas encore en ligne. Revenez sur cette page un peu plus tard.</p></div>{% endblock %}

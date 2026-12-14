@@ -154,12 +154,9 @@ class DeleteAccountTests(TestCase):
         self.organizer = make_user("0700000001", "Awa Koné")
         self.event = make_event(self.organizer)
         self.guest_user = make_user("0500000010", "Koffi Yao")
-        self.guest = Guest.objects.create(
-            event=self.event, user=self.guest_user, name="Koffi Yao", phone=self.guest_user.phone, status="confirme"
-        )
         EventMember.objects.create(event=self.event, user=self.guest_user, role="photographe")
 
-    def test_guest_deletes_account(self):
+    def test_team_member_deletes_account(self):
         self.client.force_login(self.guest_user)
         url = reverse("accounts:delete")
         resp = self.client.post(url, {"phone": "0500000099", "confirm": "on"})
@@ -169,7 +166,6 @@ class DeleteAccountTests(TestCase):
         self.guest_user.refresh_from_db()
         self.assertEqual((self.guest_user.name, self.guest_user.is_active), ("", False))
         self.assertTrue(self.guest_user.phone.startswith("supprime-"))
-        self.assertFalse(Guest.objects.filter(pk=self.guest.pk).exists())
         self.assertFalse(EventMember.objects.filter(user=self.guest_user).exists())
         self.assertNotIn("_auth_user_id", self.client.session)
         # Le numéro est libre : une nouvelle connexion crée un compte neuf.
@@ -203,12 +199,12 @@ class InactiveAccountTests(TestCase):
 
 
 class EmailHintTests(TestCase):
-    def test_guest_is_invited_to_add_an_email(self):
+    def test_account_is_invited_to_confirm_an_email(self):
         user = make_user("0500000010", "Koffi Yao")
         self.client.force_login(user)
-        resp = self.client.get(reverse("events:my_invitations"))
-        self.assertContains(resp, "Ajouter mon adresse e-mail")
+        resp = self.client.get(reverse("events:dashboard"))
+        self.assertContains(resp, "Confirmer mon adresse")
         self.assertContains(resp, "Supprimer mon compte")
         user.email, user.email_verified_at = "koffi@example.com", timezone.now()
         user.save()
-        self.assertNotContains(self.client.get(reverse("events:my_invitations")), "Ajouter mon adresse e-mail")
+        self.assertNotContains(self.client.get(reverse("events:dashboard")), "Confirmer mon adresse")

@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from accounts.deletion import anonymize_user, inactive_users
 from accounts.models import LoginFailure, PhoneCode
-from events.models import Event
+from events.models import Event, JoinFailure
 from events.retention import archive_event, event_expires_at
 
 
@@ -60,6 +60,10 @@ class Command(BaseCommand):
         old_failures = LoginFailure.objects.filter(created_at__lt=now - timedelta(days=CODES_RETENTION_DAYS))
         if not dry_run:
             old_failures.delete()
+        # Numéros refusés sur le lien commun : même durée, même raison.
+        old_joins = JoinFailure.objects.filter(created_at__lt=now - timedelta(days=CODES_RETENTION_DAYS))
+        if not dry_run:
+            old_joins.delete()
 
         # Sessions de connexion expirées : Django ne les efface jamais seul
         # (une ligne par session, avec l'identifiant de l'utilisateur).

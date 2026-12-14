@@ -2,10 +2,28 @@
 {% block content %}
 {% include "events/_event_nav.html" %}
 <h2>{% if guest %}{{ guest.name }}{% else %}Ajouter un invité{% endif %}</h2>
-<p class="small muted">Utile pour inscrire une personne qui ne le fera pas elle-même : son carton sera imprimable depuis la liste.</p>
 <form method="post" class="form narrow">{% csrf_token %}
   {{ form.as_div }}
   <button class="btn btn-primary">Enregistrer</button>
   {% if guest %}<button class="btn btn-danger" name="delete" value="1" data-confirm="Retirer cet invité ?">Retirer</button>{% endif %}
 </form>
+{% if guest %}
+<section class="card narrow mt">
+  <h3>Lien personnel</h3>
+  <input type="text" readonly value="{{ link }}" data-select-on-click aria-label="Lien personnel à copier">
+  <p class="small muted">{% if guest.opened_at %}Ouvert le {{ guest.opened_at|date:"j F Y à H:i" }} : il ne s'ouvre plus que sur ce téléphone-là.{% else %}Pas encore ouvert : il sera lié au premier téléphone qui l'ouvrira.{% endif %}</p>
+  {% if guest.opened_at %}
+  <form method="post" action="{% url 'events:guest_link' event.slug guest.pk %}">{% csrf_token %}
+    <input type="hidden" name="action" value="liberer">
+    <button class="btn">Autoriser un autre téléphone</button>
+    <span class="small muted">L'invité a changé de téléphone ou vidé son navigateur : même lien, il s'ouvrira sur le prochain téléphone.</span>
+  </form>
+  {% endif %}
+  <form method="post" action="{% url 'events:guest_link' event.slug guest.pk %}" class="mt">{% csrf_token %}
+    <input type="hidden" name="action" value="remplacer">
+    <button class="btn btn-danger" data-confirm="L'ancien lien et l'ancien carton (QR code) ne vaudront plus rien. Continuer ?">Remplacer le lien</button>
+    <span class="small muted">Le lien a circulé : un nouveau lien et un nouveau carton sont créés, les anciens ne marchent plus.</span>
+  </form>
+</section>
+{% endif %}
 {% endblock %}

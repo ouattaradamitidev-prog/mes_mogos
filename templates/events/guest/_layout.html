@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block head %}{% include "events/_event_theme.html" %}{% endblock %}
+{% block body_class %}event-page{% if event.is_funeral %} funeral{% endif %}{% endblock %}
+{% block header %}{% endblock %}
+{% block footer %}
+<footer class="footer slim">{% if not event.plan.hide_branding %}Créé avec <a href="{% url 'home' %}">{{ PLATFORM_NAME }}</a> · développé par {{ STUDIO_NAME }}{% endif %}</footer>
+{% endblock %}

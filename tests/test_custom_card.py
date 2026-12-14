@@ -10,7 +10,7 @@ from PIL import Image
 
 from events.models import Guest, GuestCeremony, Plan
 
-from .helpers import make_event, make_user
+from .helpers import make_event, make_user, open_link
 
 TMP = tempfile.mkdtemp()
 BG = (250, 235, 200)
@@ -44,11 +44,12 @@ class CustomCardTests(TestCase):
         return self.client.post(self.url, {"action": "upload", "custom_card": f})
 
     def guest_card(self):
-        guest_user = make_user("0500000010")
-        guest = Guest.objects.create(event=self.event, user=guest_user, name="Koffi Yao", phone=guest_user.phone, status="confirme")
+        guest = Guest.objects.create(event=self.event, name="Koffi Yao", phone="+2250500000010", status="confirme")
         GuestCeremony.objects.create(guest=guest, ceremony=self.event.ceremonies.first())
-        self.client.force_login(guest_user)
-        resp = self.client.get(reverse("events:my_card_file", args=[self.event.slug, "png"]))
+        self.guest = guest
+        self.client.logout()
+        open_link(self.client, guest)  # le téléphone de l'invité
+        resp = self.client.get(reverse("events:card_file", args=[guest.link_token, "png"]))
         self.assertEqual(resp.status_code, 200)
         return Image.open(io.BytesIO(resp.content))
 
@@ -82,8 +83,8 @@ class CustomCardTests(TestCase):
 
     def test_pdf_download(self):
         self.upload(card_file())
-        self.guest_card()  # connecte l'invité
-        resp = self.client.get(reverse("events:my_card_file", args=[self.event.slug, "pdf"]))
+        self.guest_card()  # ouvre le lien de l'invité
+        resp = self.client.get(reverse("events:card_file", args=[self.guest.link_token, "pdf"]))
         self.assertTrue(resp.content.startswith(b"%PDF"))
 
     def test_free_plan_card_has_no_qr(self):

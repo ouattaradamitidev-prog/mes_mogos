@@ -143,7 +143,7 @@ class OldAddressTests(TestCase):
         self.assertEqual(self.event.slug, "awa-et-yao")
         self.assertRedirects(self.client.get(f"/{old}/?source=sms"), "/awa-et-yao/?source=sms")
         self.assertRedirects(
-            self.client.get(f"/{old}/mon-carton/"), "/awa-et-yao/mon-carton/", fetch_redirect_response=False
+            self.client.get(f"/{old}/galerie/"), "/awa-et-yao/galerie/", fetch_redirect_response=False
         )
         self.assertRedirects(self.client.get(f"/tableau/{old}/invites/"), "/tableau/awa-et-yao/invites/")
         self.assertEqual(self.client.get("/inconnue/").status_code, 404)

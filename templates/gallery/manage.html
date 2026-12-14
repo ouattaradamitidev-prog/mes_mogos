@@ -10,6 +10,7 @@
   <div>
     <a class="btn" href="{% url 'gallery:upload' event.slug %}">Déposer des photos</a>
     <a class="btn" href="{% url 'gallery:zip' event.slug %}">Tout télécharger (ZIP)</a>
+    <a class="btn" href="{% url 'gallery:view' event.slug %}">Voir comme un invité</a>
   </div>
   <form method="post">{% csrf_token %}
     {% if event.gallery_published %}
@@ -20,7 +21,11 @@
       <button class="btn btn-primary" name="action" value="publish">Republier</button>
       <span class="small muted">Les invités ont déjà été prévenus ; conservation jusqu'au {{ expires_at|date:"j F Y" }}.</span>
       {% else %}
+      {% if sends_sms %}
       <button class="btn btn-primary" name="action" value="publish" data-confirm="Publier la galerie et prévenir les invités par SMS ? Ils ne sont prévenus qu’une fois.">Publier et prévenir les invités</button>
+      {% else %}
+      <button class="btn btn-primary" name="action" value="publish">Publier la galerie</button>
+      {% endif %}
       {% endif %}
     {% endif %}
   </form>

@@ -258,6 +258,7 @@ input[type=range] { width: 100%; accent-color: var(--tomato); }
 .cover-wrap { overflow: hidden; max-height: 380px; margin-bottom: 1.25rem; box-shadow: 8px 8px 0 var(--event); }
 .cover { width: 100%; object-fit: cover; display: block; }
 .event-message { font-size: 1.25rem; max-width: 580px; margin: 0 auto; }
+.event-greeting { margin: 0 0 .25rem; font-size: 1.05rem; opacity: .85; }
 .countdown { display: inline-block; margin-top: 1rem; padding: .4rem .9rem; background: var(--ink); color: var(--cream); font-family: "Archivo"; font-variation-settings: "wght" 700, "wdth" 72; text-transform: uppercase; font-size: 1.05rem; }
 .countdown:empty { display: none; }
 .program { max-width: 580px; margin: 0 auto; }

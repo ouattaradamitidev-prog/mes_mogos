@@ -1,0 +1,15 @@
+{% extends "events/guest/_layout.html" %}
+{% block title %}{{ event.title }}{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>Code de vérification</h1>
+  <p class="muted">Saisissez le code à 6 chiffres envoyé par SMS au <strong>{{ phone }}</strong>.</p>
+  <form method="post" class="form">{% csrf_token %}
+    {{ form.as_div }}
+    <button class="btn btn-event btn-block">Valider</button>
+  </form>
+  <form method="post" action="{% url 'events:join_resend' event.share_token %}" class="center">{% csrf_token %}
+    <button class="linklike">Renvoyer le code</button> · <a href="{% url 'events:join' event.share_token %}">Changer de numéro</a>
+  </form>
+</div>
+{% endblock %}

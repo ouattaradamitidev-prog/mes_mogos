@@ -1,0 +1,16 @@
+{% extends "events/guest/_layout.html" %}
+{% block title %}{{ event.title }}{% endblock %}
+{% block head %}{{ block.super }}
+<meta property="og:title" content="{{ event.title }}">
+<meta property="og:description" content="Votre invitation personnelle.">
+{% endblock %}
+{% block content %}
+<div class="narrow center">
+  <h1>{{ event.title }}</h1>
+  <p>Bonjour {{ guest.name }}, voici votre invitation personnelle.</p>
+  <form method="post">{% csrf_token %}
+    <button class="btn btn-event btn-block">Ouvrir mon invitation</button>
+  </form>
+  <p class="small muted">Elle s'ouvrira ensuite uniquement sur ce téléphone, dans ce navigateur. Si ce n'est pas votre téléphone, ne l'ouvrez pas : elle ne marcherait plus sur le vôtre.</p>
+</div>
+{% endblock %}

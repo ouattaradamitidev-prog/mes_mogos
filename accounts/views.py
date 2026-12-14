@@ -209,24 +209,14 @@ def phone_change_resend(request):
 
 
 def apply_phone_change(user, new_phone):
-    """Remplace le numéro du compte et celui de ses inscriptions. Renvoie
-    False si le numéro a été pris entre-temps par un autre compte."""
-    from events.models import Guest
-
+    """Remplace le numéro du compte. Renvoie False si le numéro a été pris
+    entre-temps par un autre compte."""
     try:
         with transaction.atomic():
             if User.objects.filter(phone=new_phone).exclude(pk=user.pk).exists():
                 return False
             user.phone = new_phone
             user.save(update_fields=["phone"])
-            # Les rappels et SMS d'un événement partent vers Guest.phone :
-            # on le met à jour partout, sauf si l'organisateur de cet
-            # événement a déjà ajouté le nouveau numéro sur sa liste (il
-            # restera alors deux lignes, à fusionner à la main).
-            for guest in Guest.objects.filter(user=user).exclude(phone=new_phone):
-                if not Guest.objects.filter(event_id=guest.event_id, phone=new_phone).exists():
-                    guest.phone = new_phone
-                    guest.save(update_fields=["phone"])
     except IntegrityError:
         return False
     return True

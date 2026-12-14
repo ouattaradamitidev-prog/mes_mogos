@@ -13,7 +13,7 @@ def make_user(phone, name=""):
 
 
 def make_event(owner, plan="essentiel", **kw):
-    data = {"event_type": "mariage", "title": "Mariage d'Awa et Yao", "invite_mode": "ouvert"}
+    data = {"event_type": "mariage", "title": "Mariage d'Awa et Yao"}
     data.update(kw)
     event = create_event(owner, data, plan=Plan.objects.get(code=plan))
     event.status = "publie"
@@ -31,3 +31,11 @@ def last_code(phone):
 
 
 sms_memory = override_settings(SMS_BACKEND="memory", OTP_RESEND_SECONDS=0)
+
+
+def open_link(client, guest):
+    """Ouvre le lien personnel de l'invité sur ce « téléphone » (client de
+    test) : il y est lié."""
+    from django.urls import reverse
+
+    return client.post(reverse("events:invitation", args=[guest.link_token]))

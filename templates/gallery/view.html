@@ -3,7 +3,7 @@
 {% block head %}{% include "events/_event_theme.html" %}{% endblock %}
 {% block body_class %}event-page{% endblock %}
 {% block content %}
-<a class="small" href="{{ event.get_absolute_url }}">← {{ event.title }}</a>
+{% if back %}<a class="small" href="{{ back }}">← {{ event.title }}</a>{% endif %}
 <h1>Les photos</h1>
 {% if expires_at %}<p class="small muted">Disponibles jusqu'au {{ expires_at|date:"j F Y" }}.</p>{% endif %}
 {% for album, items in albums %}

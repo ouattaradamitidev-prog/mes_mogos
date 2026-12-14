@@ -3,14 +3,14 @@ import shutil
 import tempfile
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
 from events.models import EventMember, Guest
 from gallery.models import Media
 
-from .helpers import make_event, make_user
+from .helpers import make_event, make_user, open_link
 
 TMP = tempfile.mkdtemp()
 
@@ -40,8 +40,10 @@ class GalleryTests(TestCase):
         self.event = make_event(self.owner, plan="premium")
         self.photographer = make_user("0700000002", "Studio Lumière")
         EventMember.objects.create(event=self.event, user=self.photographer, role="photographe")
-        self.guest_user = make_user("0500000010")
-        Guest.objects.create(event=self.event, user=self.guest_user, name="Koffi", phone=self.guest_user.phone, status="confirme")
+        self.guest = Guest.objects.create(event=self.event, name="Koffi", phone="+2250500000010", status="confirme")
+        self.guest_phone = Client()
+        open_link(self.guest_phone, self.guest)
+        self.guest_view = reverse("events:guest_gallery", args=[self.guest.link_token])
         self.stranger = make_user("0500000099")
 
     def upload(self):
@@ -69,25 +71,25 @@ class GalleryTests(TestCase):
         self.upload()
         view = reverse("gallery:view", args=[self.event.slug])
         # Pas encore publiée : l'invité attend.
-        self.client.force_login(self.guest_user)
-        self.assertContains(self.client.get(view), "pas encore en ligne")
+        self.assertContains(self.guest_phone.get(self.guest_view), "pas encore en ligne")
         # Publication par l'organisateur.
         self.client.force_login(self.owner)
         self.client.post(reverse("gallery:manage", args=[self.event.slug]), {"action": "publish"})
-        # L'invité voit la photo ; le lien signé fonctionne.
-        self.client.force_login(self.guest_user)
-        resp = self.client.get(view)
+        # L'invité voit la photo depuis son lien ; le lien signé fonctionne.
+        resp = self.guest_phone.get(self.guest_view)
         self.assertEqual(len(resp.context["albums"]), 1)
         thumb = resp.context["albums"][0][1][0]["thumb"]
-        resp = self.client.get(thumb)
+        resp = self.guest_phone.get(thumb)
         consume(resp)
         self.assertEqual(resp.status_code, 200)
         # Un inconnu connecté ne voit ni la galerie ni le fichier, même avec le lien.
         self.client.force_login(self.stranger)
-        self.assertEqual(self.client.get(view).status_code, 302)
+        self.assertEqual(self.client.get(view).status_code, 404)
         self.assertEqual(self.client.get(thumb).status_code, 404)
         self.client.logout()
         self.assertEqual(self.client.get(thumb).status_code, 404)
+        # Un autre téléphone avec le lien de l'invité non plus.
+        self.assertEqual(Client().get(self.guest_view).status_code, 403)
 
     def test_hidden_photo_not_shown_to_guests(self):
         self.upload()
@@ -95,8 +97,7 @@ class GalleryTests(TestCase):
         self.client.force_login(self.owner)
         self.client.post(reverse("gallery:manage", args=[self.event.slug]), {"action": "toggle", "media": m.pk})
         self.client.post(reverse("gallery:manage", args=[self.event.slug]), {"action": "publish"})
-        self.client.force_login(self.guest_user)
-        resp = self.client.get(reverse("gallery:view", args=[self.event.slug]))
+        resp = self.guest_phone.get(self.guest_view)
         self.assertEqual(resp.context["albums"], [])
 
     def test_expired_link(self):

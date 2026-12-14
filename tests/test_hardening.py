@@ -14,7 +14,7 @@ from openpyxl import load_workbook
 from accounts.models import LoginFailure, User
 from events.models import EventMember, Guest, MemberInvite
 
-from .helpers import make_event, make_user
+from .helpers import make_event, make_user, open_link
 
 
 class ExcelExportTests(TestCase):
@@ -238,7 +238,11 @@ class ContentSecurityPolicyTests(TestCase):
         owner = make_user("0700000001", "Awa Koné")
         event = make_event(owner)
         type(event).objects.filter(pk=event.pk).update(status=type(event).Status.PUBLISHED)
-        resp = self.client.get(reverse("events:public", args=[event.slug]))
+        ceremony = event.ceremonies.first()
+        type(ceremony).objects.filter(pk=ceremony.pk).update(date=timezone.localdate() + timedelta(days=10))
+        guest = Guest.objects.create(event=event, name="Koffi Yao")
+        open_link(self.client, guest)
+        resp = self.client.get(guest.get_absolute_url())  # page de l'invité, avec son compte à rebours
         policy = resp["Content-Security-Policy"]
         self.assertIn("script-src 'self' 'nonce-", policy)
         self.assertNotIn("unsafe-inline' https", policy.split("script-src")[1].split(";")[0])

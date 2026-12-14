@@ -4,9 +4,12 @@
 <div class="row-between">
   <form class="filters" hx-get="{% url 'events:guests' event.slug %}" hx-target="#guest-rows" hx-trigger="input changed delay:300ms from:input, change from:select">
     <input type="search" name="q" value="{{ q }}" placeholder="Nom ou numéro" aria-label="Rechercher un invité">
-    <select name="statut">
+    <select name="statut" aria-label="Statut">
       <option value="">Tous</option>
       {% for value, label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <select name="message" aria-label="Message WhatsApp à envoyer">
+      {% for value, label in kinds %}<option value="{{ value }}" {% if kind == value %}selected{% endif %}>Message : {{ label }}</option>{% endfor %}
     </select>
   </form>
   <div>
@@ -14,9 +17,10 @@
     <a class="btn btn-primary" href="{% url 'events:guest_add' event.slug %}">+ Ajouter</a>
   </div>
 </div>
-{% if event.invite_mode == "liste" %}<p class="small muted">Mode « sur liste » : seuls les numéros ci-dessous peuvent s'inscrire.</p>{% endif %}
+<p class="small muted">Vos invités reçoivent leur carton par le lien commun, à partager depuis le <a href="{% url 'events:overview' event.slug %}">résumé</a>, en entrant leur numéro : notez bien le numéro de chacun. Le bouton WhatsApp de chaque ligne envoie plutôt le lien personnel de l'invité (utile s'il n'a pas de numéro, ou pour lui renvoyer son carton). Un lien ne s'ouvre que sur le premier téléphone qui l'ouvre.{% if event.status != "publie" %} <strong>Les invitations sont en brouillon : ouvrez-les depuis l'aperçu avant d'envoyer les liens.</strong>{% endif %}</p>
+{% if sends_sms %}<p class="small muted">Votre formule prévient aussi vos invités par SMS (rappel la veille, photos en ligne).{% if no_phone %} <strong>{{ no_phone }} invité(s) sans numéro ne recevront pas ces SMS.</strong>{% endif %}</p>{% endif %}
 <table class="table">
-  <thead><tr><th>Nom</th><th>Téléphone</th><th>Statut</th><th>Places</th><th>Cérémonies</th><th></th></tr></thead>
+  <thead><tr><th>Nom</th><th>Téléphone</th><th>Statut</th><th>Places</th><th>Cérémonies</th><th>Lien</th><th></th></tr></thead>
   <tbody id="guest-rows">{% include "events/_guest_rows.html" %}</tbody>
 </table>
 {% endblock %}

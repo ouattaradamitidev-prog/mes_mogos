@@ -12,8 +12,6 @@ from datetime import date, datetime, time, timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import CharField, Value
-from django.db.models.functions import Cast, Concat
 from django.utils import timezone
 
 
@@ -42,8 +40,9 @@ def archive_event(event):
 
     files = [event.cover, event.custom_card]
     Media.objects.filter(album__event=event).delete()  # fichiers effacés par gallery/signals.py
-    # Numéro remplacé par une valeur unique (contrainte événement + téléphone).
-    event.guests.update(phone=Concat(Value("anon-"), Cast("id", CharField())), name="Invité", user=None)
+    # Nom et numéro effacés ; les liens personnels ne s'ouvrent plus (un
+    # événement archivé n'a plus de page invité) et ne sont liés à rien.
+    event.guests.update(phone="", name="Invité", device_hash="", opened_at=None)
     event.status = Event.Status.ARCHIVED
     event.gallery_published_at = None
     event.cover = event.custom_card = None

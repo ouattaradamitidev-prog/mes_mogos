@@ -6,19 +6,29 @@
 <p class="msg msg-warning">Événement archivé : photos et données des invités ont été supprimées ou anonymisées. Il reste consultable mais ne peut plus être modifié.</p>
 {% else %}
 <section class="card">
-  <h2>Lien à partager</h2>
+  <h2>Partager l'invitation</h2>
+  {% if not links.total %}
+  <p class="msg msg-warning">Ajoutez d'abord votre liste d'invités, avec leur numéro de téléphone : seuls les numéros de la liste reçoivent un carton. <a href="{% url 'events:guests' event.slug %}">Ma liste d'invités</a></p>
+  {% else %}
+  <p>Un seul lien pour tous vos invités : envoyez-le sur WhatsApp à vos contacts ou à vos groupes. Chacun y entre son numéro{% if event.plan.sms_reminders %}, le confirme par un code SMS,{% endif %} et reçoit son carton s'il est sur votre liste. Les autres ne reçoivent rien.</p>
   <div class="share">
-    <input type="text" readonly value="{{ public_url }}" data-select-on-click aria-label="Lien de l'événement à copier">
-    <a class="btn btn-whatsapp" target="_blank" rel="noopener" href="https://wa.me/?text={{ share_text|urlencode }}">Partager sur WhatsApp</a>
+    <input type="text" readonly value="{{ share_url }}" data-select-on-click aria-label="Lien commun à copier">
+    <a class="btn btn-whatsapp" target="_blank" rel="noopener" href="{{ share_whatsapp }}">Partager sur WhatsApp</a>
   </div>
+  <p class="small muted">{{ links.opened }} carton(s) ouvert(s) sur {{ links.total }} invité(s).{% if links.no_phone %} <strong>{{ links.no_phone }} invité(s) sans numéro</strong> ne peuvent pas utiliser ce lien : envoyez-leur leur lien personnel depuis la <a href="{% url 'events:guests' event.slug %}">liste</a>.{% endif %}</p>
+  {% endif %}
   <form method="post" action="{% url 'events:publish' event.slug %}" class="mt">{% csrf_token %}
     {% if event.status == "publie" %}
-      <span class="chip chip-ok">Page publiée</span> <button class="linklike">Repasser en brouillon</button>
+      <span class="chip chip-ok">Invitations ouvertes</span> <button class="linklike">Repasser en brouillon</button>
     {% else %}
-      <span class="chip">Brouillon : seuls les organisateurs voient la page</span>
-      <button class="btn btn-primary">Publier la page</button>
+      <span class="chip">Brouillon : les liens ne s'ouvrent pas encore pour les invités</span>
+      <button class="btn btn-primary">Ouvrir les invitations</button>
     {% endif %}
-    <a href="{{ event.get_absolute_url }}" target="_blank">Voir la page</a>
+    <a href="{% url 'events:join' event.share_token %}" target="_blank">Aperçu du lien commun</a> ·
+    <a href="{% url 'events:public' event.slug %}" target="_blank">Aperçu de la page d'un invité</a>
+  </form>
+  <form method="post" action="{% url 'events:share_link_replace' event.slug %}" class="mt">{% csrf_token %}
+    <button class="linklike small" data-confirm="L'ancien lien commun ne marchera plus (les cartons déjà ouverts restent valables). Continuer ?">Remplacer le lien commun</button>
   </form>
 </section>
 {% endif %}
