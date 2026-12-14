@@ -494,3 +494,85 @@ class SmsPlanJoinTests(TestCase):
         resp = self.client.get(reverse("events:overview", args=[self.event.slug]))
         self.assertContains(resp, "Ouvrez d'abord les invitations")
         self.assertNotContains(resp, "Partager sur WhatsApp")
+
+
+@sms_memory
+class GuestCodeSafetyTests(TestCase):
+    """Déplacement du carton, codes faux, numéros de l'étranger."""
+
+    def setUp(self):
+        from accounts.models import PhoneCode
+
+        MemoryBackend.outbox.clear()
+        PhoneCode.objects.all().delete()
+        self.owner = make_user("0700000001", "Awa")
+        self.event = make_event(self.owner, plan="premium")
+        self.event.plan.sms_reminders = True
+        self.event.plan.qr_codes = True
+        self.event.plan.save()
+        self.guest = Guest.objects.create(event=self.event, name="Koffi Yao", phone="+2250700000001", status="confirme")
+        self.url = reverse("events:join", args=[self.event.share_token])
+        self.verify = reverse("events:join_verify", args=[self.event.share_token])
+
+    def test_moving_the_card_changes_its_qr_code(self):
+        from accounts.models import PhoneCode
+
+        from .helpers import last_code
+
+        intruder = Client()
+        open_link(intruder, self.guest)  # lien personnel transféré, ouvert avant lui
+        old_qr = Guest.objects.get(pk=self.guest.pk).qr_token
+        PhoneCode.objects.all().delete()
+        owner_phone = Client()
+        owner_phone.post(self.url, {"phone": "0700000001"})
+        resp = owner_phone.post(self.verify, {"code": last_code("+2250700000001")}, follow=True)
+        self.assertContains(resp, "Son QR code a changé")
+        self.guest.refresh_from_db()
+        self.assertNotEqual(self.guest.qr_token, old_qr)
+        self.assertEqual(intruder.get(self.guest.get_absolute_url()).status_code, 403)
+
+    def test_wrong_guest_codes_never_block_the_organizer_login(self):
+        from django.conf import settings
+
+        from accounts.models import PhoneCode
+
+        # Numéro de l'organisatrice, inscrite sur sa propre liste.
+        attacker = Client()
+        per_code = settings.OTP_MAX_ATTEMPTS
+        for _ in range(-(-settings.OTP_MAX_FAILURES_PER_DAY // per_code)):
+            PhoneCode.objects.filter(purpose=PhoneCode.Purpose.GUEST).update(created_at=timezone.now() - timezone.timedelta(minutes=2))
+            attacker.post(self.url, {"phone": "0700000001"})
+            for _ in range(per_code):
+                attacker.post(self.verify, {"code": "000000"})
+        self.assertTrue(PhoneCode.locked("+2250700000001", PhoneCode.Purpose.GUEST))
+        self.assertFalse(PhoneCode.locked("+2250700000001"))
+        Client().post(reverse("accounts:login"), {"phone": "0700000001"})
+        self.assertTrue(PhoneCode.objects.filter(purpose=PhoneCode.Purpose.LOGIN).exists())
+
+    def test_wrong_codes_count_as_refused_attempts(self):
+        from events.guest_links import JOIN_FAILURES_PER_HOUR
+        from events.models import JoinFailure
+
+        attacker = Client()
+        attacker.post(self.url, {"phone": "0700000001"})
+        for _ in range(3):
+            attacker.post(self.verify, {"code": "000000"})
+        self.assertEqual(JoinFailure.objects.filter(event=self.event).count(), 3)
+        for _ in range(JOIN_FAILURES_PER_HOUR - 3):
+            JoinFailure.objects.create(event=self.event, ip="127.0.0.1")
+        resp = attacker.post(self.verify, {"code": "000000"})
+        self.assertContains(resp, "Trop d&#x27;essais")
+
+    def test_foreign_number_hint(self):
+        resp = Client().get(self.url)
+        self.assertContains(resp, "Numéro de l'étranger")
+        # Numéro français sans indicatif : refusé, avec la façon de l'écrire.
+        resp = Client().post(self.url, {"phone": "0612345678"})
+        self.assertContains(resp, "commencez par + et l&#x27;indicatif du pays")
+        # Numéro ivoirien valable mais absent de la liste : même rappel.
+        resp = Client().post(self.url, {"phone": "0500000099"})
+        self.assertContains(resp, "pas sur la liste")
+        self.assertContains(resp, "commencez par + et l&#x27;indicatif du pays")
+        Guest.objects.create(event=self.event, name="Ama", phone="+33612345678")
+        resp = Client().post(self.url, {"phone": "+33 6 12 34 56 78"})
+        self.assertEqual(resp.status_code, 302)

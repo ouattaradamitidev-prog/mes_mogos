@@ -141,21 +141,31 @@ class PhoneCode(models.Model):
         return code
 
     @classmethod
-    def failures_today(cls, phone):
+    def _same_lock(cls, purpose):
+        """Usages comptés ensemble pour le blocage. Les codes des invités
+        (lien commun) sont comptés à part : quelqu'un qui tape des codes faux
+        pour le numéro d'un invité ne bloque pas la connexion d'un
+        organisateur qui aurait ce numéro."""
+        if purpose == cls.Purpose.GUEST:
+            return models.Q(purpose=cls.Purpose.GUEST)
+        return ~models.Q(purpose=cls.Purpose.GUEST)
+
+    @classmethod
+    def failures_today(cls, phone, purpose=Purpose.LOGIN):
         """Codes faux saisis pour ce numéro sur les dernières 24 heures, tous
-        usages confondus (un essai réussi n'est pas compté)."""
+        usages du même groupe confondus (un essai réussi n'est pas compté)."""
         since = timezone.now() - timedelta(days=1)
-        agg = cls.objects.filter(phone=phone, created_at__gte=since).aggregate(
+        agg = cls.objects.filter(cls._same_lock(purpose), phone=phone, created_at__gte=since).aggregate(
             tries=models.Sum("attempts"), ok=models.Count("id", filter=models.Q(verified=True))
         )
         return (agg["tries"] or 0) - (agg["ok"] or 0)
 
     @classmethod
-    def locked(cls, phone):
+    def locked(cls, phone, purpose=Purpose.LOGIN):
         """Vrai après OTP_MAX_FAILURES_PER_DAY codes faux en 24 heures : plus
         aucun code n'est envoyé ni accepté pour ce numéro jusqu'au lendemain.
         Empêche de deviner un code en en redemandant un chaque minute."""
-        return cls.failures_today(phone) >= settings.OTP_MAX_FAILURES_PER_DAY
+        return cls.failures_today(phone, purpose) >= settings.OTP_MAX_FAILURES_PER_DAY
 
     @classmethod
     def last_sent_at(cls, phone, purpose=Purpose.LOGIN):
@@ -171,7 +181,7 @@ class PhoneCode(models.Model):
     @classmethod
     def verify(cls, phone, code, purpose=Purpose.LOGIN):
         entry = cls.objects.filter(phone=phone, purpose=purpose, used=False).first()
-        if not entry or cls.locked(phone):
+        if not entry or cls.locked(phone, purpose):
             return False
         if entry.created_at < timezone.now() - timedelta(seconds=settings.OTP_TTL_SECONDS):
             return False

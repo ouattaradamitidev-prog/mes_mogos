@@ -17,7 +17,7 @@ from accounts.models import PhoneCode
 from accounts.views import issue_code
 
 from . import guest_links
-from .forms import GuestJoinForm, GuestReplyForm
+from .forms import FOREIGN_HINT, GuestJoinForm, GuestReplyForm
 from .models import Event, Guest
 from .permissions import MANAGE, roles_for
 from .services import save_reply, sends_sms
@@ -164,6 +164,7 @@ ALREADY_TAKEN = (
     "demandez aux organisateurs de vous renvoyer votre invitation."
 )
 MOVED = "Votre carton est maintenant sur ce téléphone."
+MOVED_QR = " Son QR code a changé : seul celui-ci fait entrer."
 
 SMS_CODE = "votre code pour recevoir votre carton"
 
@@ -203,7 +204,11 @@ def join(request, token):
             guest = event.guests.filter(phone=phone).first()
             if guest is None:
                 guest_links.record_join_failure(event, ip)
-                form.add_error("phone", NOT_ON_LIST)
+                # Tapé sans indicatif, un numéro étranger est lu comme
+                # ivoirien : on rappelle comment l'écrire.
+                raw = request.POST.get("phone", "").strip()
+                foreign_hint = "" if raw.startswith(("+", "00")) else " " + FOREIGN_HINT
+                form.add_error("phone", NOT_ON_LIST + foreign_hint)
             elif guest_links.is_bound_here(request, guest):
                 return redirect("events:invitation", guest.link_token)
             elif guest.device_hash and not sends_sms(event):
@@ -247,15 +252,26 @@ def join_verify(request, token):
     if guest is None:
         return redirect("events:join", token)
     form = CodeForm(request.POST or None)
+    ip = limits.client_ip(request)
     if request.method == "POST" and form.is_valid():
-        if PhoneCode.verify(guest.phone, form.cleaned_data["code"], PhoneCode.Purpose.GUEST):
+        if guest_links.join_blocked(event, ip):
+            form.add_error(None, guest_links.JOIN_BLOCKED)
+        elif PhoneCode.verify(guest.phone, form.cleaned_data["code"], PhoneCode.Purpose.GUEST):
             request.session.pop(JOIN_KEY, None)
             moved = bool(guest.device_hash) and not guest_links.is_bound_here(request, guest)
             response = _open_guest(request, guest, force=True)
             if moved:
-                messages.info(request, MOVED)
+                if event.plan.qr_codes:
+                    # Le carton resté sur l'autre téléphone ne doit plus
+                    # faire entrer personne : nouveau QR code.
+                    guest.new_qr()
+                messages.info(request, MOVED + (MOVED_QR if event.plan.qr_codes else ""))
             return response
-        form.add_error("code", limits.wrong_code_message(guest.phone))
+        else:
+            # Codes faux : comptés avec les numéros refusés du lien commun,
+            # pour arrêter qui s'acharne sur le numéro d'un invité.
+            guest_links.record_join_failure(event, ip)
+            form.add_error("code", limits.wrong_code_message(guest.phone, PhoneCode.Purpose.GUEST))
     return render(request, "events/guest/join_verify.html", {"event": event, "form": form, "phone": guest.phone})
 
 

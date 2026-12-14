@@ -439,6 +439,12 @@ class Guest(models.Model):
         self.opened_at = None
         self.save(update_fields=["link_token", "qr_token", "device_hash", "opened_at"])
 
+    def new_qr(self):
+        """Nouveau QR code, même lien : le carton qui a pu rester ailleurs ne
+        fait plus entrer personne."""
+        self.qr_token = new_qr_token()
+        self.save(update_fields=["qr_token"])
+
     def release_device(self):
         """Même lien, mais il pourra être ouvert sur un autre téléphone."""
         self.device_hash = ""

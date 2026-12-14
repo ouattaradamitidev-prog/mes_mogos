@@ -266,11 +266,28 @@ class PhoneField(forms.CharField):
             raise forms.ValidationError(exc.messages)
 
 
+FOREIGN_HINT = "Numéro de l'étranger : commencez par + et l'indicatif du pays (ex. +33 6 12 34 56 78)."
+
+
+class GuestPhoneField(PhoneField):
+    """Numéro de l'invité sur le lien commun. Un numéro étranger tapé sans
+    indicatif est lu comme ivoirien et refusé : l'erreur dit comment
+    l'écrire, sans parler des codes de connexion."""
+
+    def clean(self, value):
+        try:
+            return super().clean(value)
+        except forms.ValidationError:
+            if (value or "").strip().startswith(("+", "00")):
+                raise forms.ValidationError("Numéro de téléphone invalide.")
+            raise forms.ValidationError(f"Numéro de téléphone invalide. {FOREIGN_HINT}")
+
+
 class GuestJoinForm(forms.Form):
     """Lien commun : l'invité entre le numéro sous lequel les organisateurs
     l'ont mis sur leur liste."""
 
-    phone = PhoneField(label="Votre numéro de téléphone")
+    phone = GuestPhoneField(label="Votre numéro de téléphone", help_text=FOREIGN_HINT)
 
 
 class GuestReplyForm(forms.Form):

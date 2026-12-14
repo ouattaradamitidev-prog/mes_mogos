@@ -63,14 +63,17 @@ def client_ip(request):
 
 def check_send(request, phone, purpose):
     """Renvoie OK si un code peut être envoyé maintenant, sinon la raison."""
-    if PhoneCode.locked(phone):
+    if PhoneCode.locked(phone, purpose):
         return LOCKED
     if not PhoneCode.can_send(phone, purpose):
         return TOO_SOON
     now = timezone.now()
     hour, day = now - timedelta(hours=1), now - timedelta(days=1)
     codes = PhoneCode.objects
-    by_number = codes.filter(phone=phone)
+    # Codes des invités comptés à part (voir PhoneCode._same_lock) : en
+    # demander pour le numéro d'un invité n'empêche pas un organisateur qui
+    # a ce numéro de recevoir son code de connexion.
+    by_number = codes.filter(PhoneCode._same_lock(purpose), phone=phone)
     if (
         by_number.filter(created_at__gte=hour).count() >= settings.OTP_MAX_PER_NUMBER_HOUR
         or by_number.filter(created_at__gte=day).count() >= settings.OTP_MAX_PER_NUMBER_DAY
@@ -95,5 +98,5 @@ def check_send(request, phone, purpose):
     return OK
 
 
-def wrong_code_message(phone):
-    return MESSAGES[LOCKED] if PhoneCode.locked(phone) else WRONG_CODE
+def wrong_code_message(phone, purpose=PhoneCode.Purpose.LOGIN):
+    return MESSAGES[LOCKED] if PhoneCode.locked(phone, purpose) else WRONG_CODE
