@@ -454,10 +454,17 @@ class Guest(models.Model):
         self.save(update_fields=["qr_token"])
 
     def release_device(self):
-        """Même lien, mais il pourra être ouvert sur un autre téléphone."""
+        """Même lien, mais il pourra être ouvert sur un autre téléphone. Dans
+        les formules avec QR code, nouveau QR code aussi : l'ancien
+        téléphone (perdu, volé) ou une image du carton déjà téléchargée ne
+        fait plus entrer."""
         self.device_hash = ""
         self.opened_at = None
-        self.save(update_fields=["device_hash", "opened_at"])
+        fields = ["device_hash", "opened_at"]
+        if self.event.plan.qr_codes:
+            self.qr_token = new_qr_token()
+            fields.append("qr_token")
+        self.save(update_fields=fields)
 
     @property
     def qr_payload(self):

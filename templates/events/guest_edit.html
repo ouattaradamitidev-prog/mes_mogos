@@ -16,7 +16,7 @@
   <form method="post" action="{% url 'events:guest_link' event.slug guest.pk %}">{% csrf_token %}
     <input type="hidden" name="action" value="liberer">
     <button class="btn">Autoriser un autre téléphone</button>
-    <span class="small muted">L'invité a changé de téléphone ou vidé son navigateur : même lien, il s'ouvrira sur le prochain téléphone.</span>
+    <span class="small muted">L'invité a changé de téléphone ou vidé son navigateur : même lien, il s'ouvrira sur le prochain téléphone.{% if event.plan.qr_codes %} Nouveau QR code aussi : l'ancien carton ne fera plus entrer.{% endif %}</span>
   </form>
   {% endif %}
   <form method="post" action="{% url 'events:guest_link' event.slug guest.pk %}" class="mt">{% csrf_token %}

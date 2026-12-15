@@ -160,6 +160,21 @@ class PersonalLinkTests(TestCase):
         self.assertEqual(self.guest.device_hash, "")
         self.assertEqual(new_phone.get(self.url).status_code, 404)
 
+    def test_release_device_changes_qr_only_with_qr_codes(self):
+        self.client.force_login(self.owner)
+        action = reverse("events:guest_link", args=[self.event.slug, self.guest.pk])
+        for qr_codes in (False, True):
+            self.event.plan.qr_codes = qr_codes
+            self.event.plan.save()
+            before = Guest.objects.get(pk=self.guest.pk).qr_token
+            resp = self.client.post(action, {"action": "liberer"}, follow=True)
+            after = Guest.objects.get(pk=self.guest.pk).qr_token
+            self.assertEqual(before != after, qr_codes)
+            if qr_codes:
+                self.assertContains(resp, "nouveau QR code")
+            else:
+                self.assertNotContains(resp, "nouveau QR code")
+
     def test_link_actions_are_for_managers_only(self):
         controller = make_user("0700000003")
         EventMember.objects.create(event=self.event, user=controller, role="controleur")

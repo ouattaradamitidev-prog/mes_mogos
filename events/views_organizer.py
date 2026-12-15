@@ -345,7 +345,10 @@ def guest_link(request, slug, pk):
         messages.success(request, f"Nouveau lien créé pour {guest.name} : l'ancien lien et l'ancien carton ne valent plus rien. Envoyez-lui le nouveau.")
     else:
         guest.release_device()
-        messages.success(request, f"Le lien de {guest.name} pourra être ouvert sur un autre téléphone (le prochain qui l'ouvre).")
+        qr = " Son ancien carton ne fera plus entrer : il a un nouveau QR code." if event.plan.qr_codes else ""
+        messages.success(
+            request, f"Le lien de {guest.name} pourra être ouvert sur un autre téléphone (le prochain qui l'ouvre).{qr}"
+        )
     return redirect("events:guest_edit", slug, pk)
 
 
