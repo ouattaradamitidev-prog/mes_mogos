@@ -169,7 +169,7 @@ def _check_current_phone(request):
 @login_required
 def phone_change_verify(request):
     """Étape 2 : le code reçu sur le nouveau numéro prouve qu'il appartient
-    bien à l'utilisateur. Le compte, ses événements et ses inscriptions
+    bien à l'utilisateur. Le compte, ses événements et ses rôles d'équipe
     passent alors sur ce numéro."""
     new_phone = request.session.get(PHONE_CHANGE_KEY)
     if not new_phone or not _current_phone_checked(request):

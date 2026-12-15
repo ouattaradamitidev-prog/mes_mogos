@@ -3,7 +3,7 @@
 Le compte n'est pas effacé de la base mais anonymisé : les paiements doivent
 être conservés pour la comptabilité et les événements archivés gardent leur
 propriétaire. Toutes les données personnelles sont retirées : numéro, nom,
-e-mail, entreprise, inscriptions aux événements à venir, rôles d'équipe,
+e-mail, entreprise, rôles d'équipe,
 codes. Le compte ne peut plus se connecter et ses sessions sont fermées.
 """
 
@@ -25,7 +25,7 @@ from .models import PhoneCode, User
 
 class DeleteAccountForm(CurrentPhoneForm):
     confirm = forms.BooleanField(
-        label="Je comprends que mon compte, mes inscriptions et mes cartons seront supprimés définitivement."
+        label="Je comprends que mon compte et mes accès aux événements de mon équipe seront supprimés définitivement."
     )
 
 
