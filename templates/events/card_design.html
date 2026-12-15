@@ -10,6 +10,15 @@
 <p class="muted">Envoyez le carton que vous avez fait faire (graphiste, Canva…).{% if event.print_guest_name %} Quand un invité téléchargera son carton, son nom y sera ajouté automatiquement.{% endif %}</p>
 {% endif %}
 
+{% with ceremonies=event.ceremonies.all %}{% if ceremonies %}
+<div class="msg msg-info card-check">
+  <p><strong>Vérifiez que votre carton indique les mêmes dates et lieux que votre programme.</strong> {{ PLATFORM_NAME }} ne lit pas le texte de votre image : une erreur sur le carton ferait venir vos invités le mauvais jour.</p>
+  <ul>
+    {% for c in ceremonies %}<li><strong>{{ c.name }}</strong> : {{ c.date|date:"l j F Y"|default:"date à préciser" }}{% if c.time %} à {{ c.time|time:"H\hi" }}{% endif %}{% if c.venue %}, {{ c.venue }}{% endif %}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}{% endwith %}
+
 <form method="post" enctype="multipart/form-data" class="form card">{% csrf_token %}
   <input type="hidden" name="action" value="upload">
   {{ upload_form.as_div }}

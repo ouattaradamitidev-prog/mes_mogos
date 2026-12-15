@@ -580,7 +580,7 @@ class GuestCodeSafetyTests(TestCase):
 
     def test_foreign_number_hint(self):
         resp = Client().get(self.url)
-        self.assertContains(resp, "Numéro de l'étranger")
+        self.assertContains(resp, "Numéro de l&#x27;étranger")
         # Numéro français sans indicatif : refusé, avec la façon de l'écrire.
         resp = Client().post(self.url, {"phone": "0612345678"})
         self.assertContains(resp, "commencez par + et l&#x27;indicatif du pays")

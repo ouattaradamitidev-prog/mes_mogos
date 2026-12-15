@@ -11,7 +11,15 @@
   <h1>{{ event.title }}</h1>
   <p>Entrez votre numéro de téléphone pour recevoir votre {{ event.vocabulary.card|lower }}.</p>
   <form method="post" class="form">{% csrf_token %}
-    {{ form.as_div }}
+    {{ form.non_field_errors }}
+    {% with field=form.phone %}
+    <div>
+      <label for="{{ field.id_for_label }}">{{ field.label }} :</label>
+      {{ field.errors }}
+      {{ field }}
+      <div class="helptext" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</div>
+    </div>
+    {% endwith %}
     <button class="btn btn-event btn-block"{% if preview %} disabled{% endif %}>Recevoir mon {{ event.vocabulary.card|lower }}</button>
   </form>
   <p class="small muted">{% if sends_sms %}Vous recevrez un code par SMS pour confirmer ce numéro. {% endif %}Seuls les numéros de la liste des invités reçoivent un {{ event.vocabulary.card|lower }}. Il s'ouvrira ensuite uniquement sur ce téléphone.</p>

@@ -40,6 +40,16 @@ class CustomCardTests(TestCase):
         self.url = reverse("events:card_design", args=[self.event.slug])
         self.client.force_login(self.owner)
 
+    def test_page_lists_the_programme_to_check_the_card(self):
+        from datetime import date, time
+
+        reception = self.event.ceremonies.get(name="Réception")
+        reception.date, reception.time, reception.venue = date(2027, 1, 10), time(19, 30), "Espace Latrille Events"
+        reception.save()
+        resp = self.client.get(self.url)
+        self.assertContains(resp, "Vérifiez que votre carton indique les mêmes dates et lieux")
+        self.assertContains(resp, "dimanche 10 janvier 2027 à 19h30, Espace Latrille Events")
+
     def upload(self, f):
         return self.client.post(self.url, {"action": "upload", "custom_card": f})
 
