@@ -215,6 +215,14 @@ class Event(models.Model):
     def first_ceremony(self):
         return self.ceremonies.order_by("date", "time", "order").first()
 
+    @property
+    def replies_closed(self):
+        """Vrai à partir du jour de la première cérémonie datée : un invité ne
+        peut plus changer sa réponse le jour J (ni après être entré, ni après
+        la fête). L'organisateur peut toujours modifier un invité lui-même."""
+        first = self.ceremonies.exclude(date=None).aggregate(d=models.Min("date"))["d"]
+        return first is not None and first <= timezone.localdate()
+
     def confirmed_headcount(self):
         """Total de personnes attendues : invités confirmés + accompagnants."""
         agg = self.guests.filter(status=Guest.Status.CONFIRMED).aggregate(

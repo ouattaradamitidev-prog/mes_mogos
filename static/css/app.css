@@ -309,6 +309,10 @@ input[type=range] { width: 100%; accent-color: var(--tomato); }
 .r-title { font-family: "Archivo"; font-variation-settings: "wght" 800, "wdth" 72; text-transform: uppercase; font-size: 2rem; line-height: 1; }
 .r-name { font-family: "Archivo"; font-variation-settings: "wght" 700, "wdth" 85; font-size: 1.6rem; }
 .manual { display: flex; gap: .5rem; margin: .75rem 0; }
+.scan-search { margin: .75rem 0; }
+.scan-search input { width: 100%; }
+.scan-matches { list-style: none; margin: .4rem 0 0; padding: 0; }
+.scan-matches li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .5rem 0; border-bottom: 1px solid #3a322c; }
 
 @media (max-width: 640px) {
   .container { padding: 1rem 1rem 2.5rem; }

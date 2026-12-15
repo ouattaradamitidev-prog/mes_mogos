@@ -3,6 +3,8 @@
  * - Un scan est d'abord vérifié localement (réponse immédiate, même sans réseau),
  *   puis confirmé par le serveur quand il est joignable.
  * - Les scans faits hors ligne sont mis en file d'attente et synchronisés.
+ * - Un invité peut aussi être retrouvé par son nom (téléphone déchargé, carton
+ *   oublié, QR code illisible ou périmé) et marqué arrivé, même hors ligne.
  */
 (function () {
   "use strict";
@@ -18,6 +20,8 @@
     ceremony: document.getElementById("ceremony"),
     status: document.getElementById("status"),
     net: document.getElementById("net"),
+    search: document.getElementById("search"),
+    matches: document.getElementById("matches"),
   };
   var data = JSON.parse(localStorage.getItem(KEY) || "null");
   var queue = JSON.parse(localStorage.getItem(QKEY) || "[]");
@@ -51,6 +55,7 @@
     localStorage.removeItem(KEY);
     localStorage.removeItem(QKEY);
     data = null; queue = [];
+    els.matches.innerHTML = "";
     els.status.textContent = message;
     els.result.className = "result red";
     els.result.textContent = message;
@@ -69,7 +74,7 @@
       .then(function (fresh) {
         // Conserver les arrivées locales pas encore synchronisées.
         queue.forEach(function (s) {
-          var g = fresh.guests[tokenOf(s.payload)];
+          var g = fresh.guests[s.token || tokenOf(s.payload)];
           if (g && g.ceremonies[s.ceremony] === null) g.ceremonies[s.ceremony] = s.scanned_at;
         });
         data = fresh; save();
@@ -127,8 +132,8 @@
     });
   }
 
-  function localCheck(payload, ceremony) {
-    var g = data && data.guests[tokenOf(payload)];
+  function localCheck(token, ceremony) {
+    var g = data && data.guests[token];
     if (!g) return { result: "unknown", color: "red", title: "QR code inconnu" };
     var base = { name: g.name, seats: g.seats, table: g.table };
     if (!(ceremony in g.ceremonies)) {
@@ -147,24 +152,63 @@
     var now = Date.now();
     if (payload === last.payload && now - last.at < 4000) return;
     last = { payload: payload, at: now };
+    check(tokenOf(payload), { payload: payload });
+  }
+
+  // Vérifie et enregistre une arrivée. `item` dit au serveur comment
+  // l'invité a été reconnu : { payload } (QR code) ou { token } (par nom).
+  function check(token, item) {
     var ceremony = els.ceremony.value;
-    var local = localCheck(payload, ceremony);
+    var local = localCheck(token, ceremony);
     show(local);
+    var body = Object.assign({ ceremony: ceremony }, item);
     if (local.result === "ok") {
       var at = new Date().toISOString();
-      data.guests[tokenOf(payload)].ceremonies[ceremony] = at;
+      data.guests[token].ceremonies[ceremony] = at;
       save();
+      var queued = Object.assign({ scanned_at: at }, body);
       if (navigator.onLine) {
-        post(app.dataset.checkUrl, { payload: payload, ceremony: ceremony })
+        post(app.dataset.checkUrl, body)
           .then(function (server) { if (server.result !== "ok") show(server); })
-          .catch(function () { queue.push({ payload: payload, ceremony: ceremony, scanned_at: at }); save(); });
+          .catch(function () { queue.push(queued); save(); });
       } else {
-        queue.push({ payload: payload, ceremony: ceremony, scanned_at: at }); save();
+        queue.push(queued); save();
       }
     } else if (local.result === "unknown" && navigator.onLine) {
       // Invité inscrit après le chargement de la liste ? Le serveur tranche.
-      post(app.dataset.checkUrl, { payload: payload, ceremony: ceremony }).then(show).catch(function () {});
+      post(app.dataset.checkUrl, body).then(show).catch(function () {});
     }
+    if (els.search.value) renderMatches();
+  }
+
+  // --- Recherche par nom ---
+  function plain(s) {
+    return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  }
+
+  function renderMatches() {
+    var q = plain(els.search.value).trim();
+    els.matches.innerHTML = "";
+    if (q.length < 2 || !data) return;
+    var ceremony = els.ceremony.value;
+    var found = Object.keys(data.guests).filter(function (t) {
+      return plain(data.guests[t].name).indexOf(q) !== -1;
+    }).slice(0, 8);
+    if (!found.length) {
+      els.matches.innerHTML = "<li class='muted'>Aucun invité confirmé à ce nom.</li>";
+      return;
+    }
+    found.forEach(function (t) {
+      var g = data.guests[t];
+      var li = document.createElement("li");
+      var info = g.seats + " place(s)" + (g.table ? " · Table " + escapeHtml(g.table) : "");
+      var state;
+      if (!(ceremony in g.ceremonies)) state = "<span class='chip chip-attente'>Pas invité à cette cérémonie</span>";
+      else if (g.ceremonies[ceremony]) state = "<span class='chip chip-ok'>Arrivé à " + time(g.ceremonies[ceremony]) + "</span>";
+      else state = "<button type='button' class='btn btn-small' data-token='" + escapeHtml(t) + "'>Marquer arrivé</button>";
+      li.innerHTML = "<div><strong>" + escapeHtml(g.name) + "</strong><div class='small muted'>" + info + "</div></div>" + state;
+      els.matches.appendChild(li);
+    });
   }
 
   // --- Caméra ---
@@ -211,6 +255,12 @@
     var input = document.getElementById("manual-code");
     last.payload = null;
     handle(input.value); input.value = "";
+  });
+  els.search.addEventListener("input", renderMatches);
+  els.ceremony.addEventListener("change", renderMatches);
+  els.matches.addEventListener("click", function (e) {
+    var button = e.target.closest("button[data-token]");
+    if (button) check(button.dataset.token, { token: button.dataset.token });
   });
   document.getElementById("refresh").addEventListener("click", function () { sync().then(loadList); });
   window.addEventListener("online", function () { setNet(); sync().then(loadList); });

@@ -576,3 +576,51 @@ class GuestCodeSafetyTests(TestCase):
         Guest.objects.create(event=self.event, name="Ama", phone="+33612345678")
         resp = Client().post(self.url, {"phone": "+33 6 12 34 56 78"})
         self.assertEqual(resp.status_code, 302)
+
+
+
+class RepliesClosedTests(TestCase):
+    """Le jour de la première cérémonie, les invités ne changent plus leur
+    réponse ; l'organisateur, si."""
+
+    def setUp(self):
+        self.owner = make_user("0700000001", "Awa")
+        self.event = make_event(self.owner)
+        self.guest = Guest.objects.create(event=self.event, name="Koffi", status="confirme")
+        self.phone = Client()
+        open_link(self.phone, self.guest)
+        self.reply = reverse("events:reply", args=[self.guest.link_token])
+
+    def set_first_date(self, days):
+        self.event.ceremonies.update(date=timezone.localdate() + timezone.timedelta(days=days + 1))
+        first = self.event.ceremonies.first()
+        first.date = timezone.localdate() + timezone.timedelta(days=days)
+        first.save()
+
+    def test_replies_open_before_the_day(self):
+        self.set_first_date(1)
+        self.assertContains(self.phone.get(self.guest.get_absolute_url()), "Modifier ma réponse")
+        self.phone.post(self.reply, {"attending": "non"})
+        self.guest.refresh_from_db()
+        self.assertEqual(self.guest.status, "refuse")
+
+    def test_replies_closed_on_the_day_and_after(self):
+        for days in (0, -3):
+            self.set_first_date(days)
+            page = self.phone.get(self.guest.get_absolute_url())
+            self.assertNotContains(page, "Modifier ma réponse")
+            resp = self.phone.post(self.reply, {"attending": "non"}, follow=True)
+            self.assertContains(resp, "Les réponses sont closes")
+            self.guest.refresh_from_db()
+            self.assertEqual(self.guest.status, "confirme")
+
+    def test_pending_guest_told_to_contact_organizers(self):
+        self.set_first_date(0)
+        Guest.objects.filter(pk=self.guest.pk).update(status="attente")
+        page = self.phone.get(self.guest.get_absolute_url())
+        self.assertContains(page, "contactez les organisateurs")
+        self.assertNotContains(page, "Envoyer ma réponse")
+
+    def test_undated_event_stays_open(self):
+        self.event.ceremonies.update(date=None)
+        self.assertFalse(self.event.replies_closed)

@@ -26,10 +26,13 @@
     {% endif %}
     <p class="small muted">Votre présence est confirmée{% if guest.companions %}, avec {{ guest.companions }} accompagnant(s){% endif %}. Cette page reste sur ce téléphone : elle s'affiche même sans réseau, le jour J.{% if not sample %} Enregistrez aussi l'image dans vos photos : vous l'aurez même si vous changez de navigateur ou de téléphone.{% endif %}</p>
     {% if event.plan.qr_codes %}<p class="small muted">Présentez le QR code à l'entrée. Il ne vaut que pour : {% for c in ceremonies %}{{ c.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
-    <a class="small" href="{% url 'events:reply' guest.link_token %}">Modifier ma réponse</a>
+    {% if not replies_closed %}<a class="small" href="{% url 'events:reply' guest.link_token %}">Modifier ma réponse</a>{% endif %}
   {% elif guest.status == "refuse" %}
     <p>Vous avez indiqué ne pas pouvoir venir. Merci pour votre réponse.</p>
-    <a class="small" href="{% url 'events:reply' guest.link_token %}">Modifier ma réponse</a>
+    {% if not replies_closed %}<a class="small" href="{% url 'events:reply' guest.link_token %}">Modifier ma réponse</a>{% endif %}
+  {% elif replies_closed and not preview %}
+    <h2>{{ event.vocabulary.rsvp }}</h2>
+    <p>Les réponses sont closes. Pour venir, contactez les organisateurs : ils peuvent confirmer votre présence.</p>
   {% else %}
     <h2>{{ event.vocabulary.rsvp }}</h2>
     <form method="post" action="{% url 'events:reply' guest.link_token %}" class="form">{% csrf_token %}

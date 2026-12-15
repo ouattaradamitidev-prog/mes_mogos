@@ -116,8 +116,18 @@ def scan_data(request, slug):
     )
 
 
-def _check(request, event, payload, ceremony, scanned_at=None):
-    token = Guest.token_from_payload(payload or "")
+def _token(item):
+    """Jeton de l'invité : lu dans un QR code signé, ou choisi par le
+    contrôleur dans la liste (recherche par nom : téléphone déchargé,
+    carton oublié, QR code illisible ou périmé)."""
+    token = item.get("token")
+    if isinstance(token, str) and token:
+        return token
+    payload = item.get("payload")
+    return Guest.token_from_payload(payload) if isinstance(payload, str) and payload else None
+
+
+def _check(request, event, token, ceremony, scanned_at=None):
     guest = Guest.objects.filter(event=event, qr_token=token, status=Guest.Status.CONFIRMED).first() if token else None
     result = scan_result(guest, ceremony)
     link = result.pop("_link", None)
@@ -142,7 +152,7 @@ def scan_check(request, slug):
         ceremony = get_object_or_404(Ceremony, pk=int(body["ceremony"]), event=event)
     except (ValueError, KeyError, TypeError):
         return HttpResponseBadRequest()
-    return JsonResponse(_check(request, event, body.get("payload"), ceremony))
+    return JsonResponse(_check(request, event, _token(body), ceremony))
 
 
 # Marge pour l'horloge d'un téléphone un peu en avance.
@@ -177,16 +187,18 @@ def scan_sync(request, slug):
     now = timezone.now()
     synced, conflicts = 0, []
     for item in items:
+        if not isinstance(item, dict):
+            continue
         try:
             ceremony = ceremonies[int(item["ceremony"])]
         except (KeyError, ValueError, TypeError):
             continue
         scanned_at = _plausible_scan_time(item.get("scanned_at"), event, now)
-        result = _check(request, event, item.get("payload"), ceremony, scanned_at)
+        result = _check(request, event, _token(item), ceremony, scanned_at)
         synced += 1
         if result["result"] != "already":
             continue
-        link = _arrival(event, item.get("payload"), ceremony)
+        link = _arrival(event, _token(item), ceremony)
         if link is None:  # invité supprimé entre-temps
             continue
         resend = link["scanned_by_id"] == request.user.id and abs(link["arrived_at"] - scanned_at) < timedelta(seconds=1)
@@ -206,11 +218,12 @@ def scan_sync(request, slug):
     return JsonResponse({"synced": synced, "conflicts": conflicts})
 
 
-def _arrival(event, payload, ceremony):
+def _arrival(event, token, ceremony):
     """Premier passage enregistré. Sert à distinguer un second passage d'un
     même scan renvoyé (réponse de synchronisation perdue en route) : même
     contrôleur, même heure."""
-    token = Guest.token_from_payload(payload or "")
+    if not token:
+        return None
     return (
         GuestCeremony.objects.filter(guest__event=event, guest__qr_token=token, ceremony=ceremony)
         .values("arrived_at", "scanned_by_id", "guest_id")

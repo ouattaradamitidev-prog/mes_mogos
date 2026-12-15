@@ -244,6 +244,40 @@ class ScanTests(TestCase):
         self.assertTrue(resp.content.startswith(b"PK"))
 
 
+class ScanByNameTests(ScanTests):
+    """Invité retrouvé par son nom : téléphone déchargé, carton oublié,
+    QR code illisible ou périmé."""
+
+    def post(self, body):
+        return self.client.post(self.url, json.dumps(body), content_type="application/json").json()
+
+    def test_arrival_by_name_counts_like_a_scan(self):
+        r = self.post({"token": self.guest.qr_token, "ceremony": self.reception.pk})
+        self.assertEqual((r["color"], r["name"]), ("green", "Koffi"))
+        link = GuestCeremony.objects.get(guest=self.guest, ceremony=self.reception)
+        self.assertEqual(link.scanned_by, self.controller)
+        # Puis son QR code : déjà entré.
+        r = self.scan(self.guest.qr_payload, self.reception)
+        self.assertEqual(r["result"], "already")
+
+    def test_offline_arrival_by_name_is_synced(self):
+        sync = reverse("events:scan_sync", args=[self.event.slug])
+        body = {"scans": [{"token": self.guest.qr_token, "ceremony": self.reception.pk, "scanned_at": timezone.now().isoformat()}, "junk"]}
+        r = self.client.post(sync, json.dumps(body), content_type="application/json").json()
+        self.assertEqual(r["synced"], 1)
+        self.assertTrue(GuestCeremony.objects.get(guest=self.guest, ceremony=self.reception).arrived_at)
+
+    def test_unknown_token_and_unconfirmed_guest(self):
+        self.assertEqual(self.post({"token": "inconnu", "ceremony": self.reception.pk})["result"], "unknown")
+        self.guest.status = "attente"
+        self.guest.save()
+        self.assertEqual(self.post({"token": self.guest.qr_token, "ceremony": self.reception.pk})["result"], "unknown")
+
+    def test_scan_page_has_name_search(self):
+        self.client.force_login(self.owner)
+        self.assertContains(self.client.get(reverse("events:scan", args=[self.event.slug])), 'id="search"')
+
+
 class ScanOfflineTests(TestCase):
     """Page de scan utilisable sans réseau : bibliothèques hébergées sur le
     site et service worker."""

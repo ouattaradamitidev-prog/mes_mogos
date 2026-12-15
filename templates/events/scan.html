@@ -27,6 +27,10 @@
   </label>
   <div class="viewport"><video id="video" playsinline muted></video><canvas id="canvas" hidden></canvas></div>
   <div id="result" class="result idle">Pointez la caméra vers le QR code</div>
+  <div class="scan-search">
+    <input id="search" type="search" autocomplete="off" placeholder="Pas de QR code ? Cherchez l'invité par son nom" aria-label="Chercher un invité par son nom">
+    <ul id="matches" class="scan-matches"></ul>
+  </div>
   <form id="manual" class="manual"><input id="manual-code" placeholder="Ou saisissez le code lu par un autre lecteur"><button class="btn">Vérifier</button></form>
   <p class="small muted" id="status"></p>
   <button id="refresh" class="btn btn-small">Recharger la liste</button>

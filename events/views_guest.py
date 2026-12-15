@@ -96,6 +96,7 @@ def invitation(request, token):
             "ceremonies": guest.ceremonies.all(),
             "first": event.first_ceremony,
             "form": None if guest.status != Guest.Status.PENDING else GuestReplyForm(event=event),
+            "replies_closed": event.replies_closed,
             "gallery_open": event.plan.gallery and event.gallery_enabled and event.gallery_published,
             # Garde la page et le carton sur le téléphone, pour le jour J sans réseau.
             "register_sw": not access.preview,
@@ -109,6 +110,9 @@ def reply(request, token):
     if access is None:
         return _refused(request, _guest(token))
     guest, event = access.guest, access.event
+    if event.replies_closed and not access.preview:
+        messages.info(request, REPLIES_CLOSED)
+        return redirect("events:invitation", token)
     initial = {
         "companions": guest.companions,
         "menu": guest.menu,
@@ -154,6 +158,7 @@ def gallery(request, token):
 
 # --- Lien commun : l'invité entre son numéro --------------------------------
 
+REPLIES_CLOSED = "Les réponses sont closes. Pour tout changement, contactez les organisateurs."
 JOIN_KEY = "join"
 NOT_ON_LIST = (
     "Ce numéro n'est pas sur la liste des invités. Vérifiez-le, ou contactez les organisateurs : "
