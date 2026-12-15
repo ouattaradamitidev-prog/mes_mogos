@@ -321,3 +321,58 @@ class ScanOfflineTests(TestCase):
         table = (vendor / "SOURCES.md").read_text(encoding="utf-8")
         for name, digest in re.findall(r"\| `([^`]+\.js)` \|.*\| `([0-9a-f]{64})` \|", table):
             self.assertEqual(hashlib.sha256((vendor / name).read_bytes()).hexdigest(), digest, name)
+
+
+class DefaultScanCeremonyTests(TestCase):
+    """Cérémonie choisie d'office à l'ouverture du scan."""
+
+    def setUp(self):
+        from datetime import time as clock
+
+        self.owner = make_user("0700000001")
+        self.event = make_event(self.owner)
+        self.event.ceremonies.all().delete()
+        self.dot = self.event.ceremonies.create(name="Dot", date=date(2027, 1, 3), time=clock(15), order=0)
+        self.civil = self.event.ceremonies.create(name="Mariage civil", date=date(2027, 1, 10), time=clock(10), order=1)
+        self.reception = self.event.ceremonies.create(name="Réception", date=date(2027, 1, 10), time=clock(19, 30), order=2)
+        self.ceremonies = list(self.event.ceremonies.all())
+
+    def pick(self, when):
+        from datetime import datetime
+
+        from events.views_scan import default_ceremony
+
+        return default_ceremony(self.ceremonies, timezone.make_aware(datetime.fromisoformat(when)))
+
+    def test_next_ceremony_before_the_first_day(self):
+        self.assertEqual(self.pick("2026-12-15 12:00"), self.dot)
+
+    def test_upcoming_ceremony_between_two_days(self):
+        self.assertEqual(self.pick("2027-01-05 12:00"), self.civil)
+
+    def test_on_the_day_the_last_started_ceremony(self):
+        self.assertEqual(self.pick("2027-01-10 08:00"), self.civil)
+        self.assertEqual(self.pick("2027-01-10 15:00"), self.civil)
+        self.assertEqual(self.pick("2027-01-10 20:00"), self.reception)
+
+    def test_after_the_event_the_first_one(self):
+        self.assertEqual(self.pick("2027-02-01 12:00"), self.dot)
+
+    def test_scan_page_preselects_it(self):
+        self.client.force_login(self.owner)
+        resp = self.client.get(reverse("events:scan", args=[self.event.slug]))
+        self.assertContains(resp, f'<option value="{self.dot.pk}" selected>')
+
+
+class MobileTableLabelTests(TestCase):
+    """Sur téléphone, les en-têtes sont masqués : chaque valeur garde son intitulé."""
+
+    def test_overview_and_guest_list_label_their_values(self):
+        owner = make_user("0700000001")
+        event = make_event(owner)
+        Guest.objects.create(event=event, name="Koffi Yao", phone="+2250500000010", status="confirme")
+        self.client.force_login(owner)
+        resp = self.client.get(reverse("events:overview", args=[event.slug]))
+        self.assertContains(resp, 'data-label="Invités"')
+        resp = self.client.get(reverse("events:guests", args=[event.slug]))
+        self.assertContains(resp, 'data-label="Places"')

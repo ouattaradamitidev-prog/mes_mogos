@@ -22,7 +22,7 @@
   </div>
   <label class="small">Cérémonie
     <select id="ceremony">
-      {% for c in ceremonies %}<option value="{{ c.pk }}">{{ c.name }}{% if c.date %} — {{ c.date|date:"j M" }}{% endif %}</option>{% endfor %}
+      {% for c in ceremonies %}<option value="{{ c.pk }}"{% if c.pk == selected %} selected{% endif %}>{{ c.name }}{% if c.date %} — {{ c.date|date:"j M" }}{% endif %}</option>{% endfor %}
     </select>
   </label>
   <div class="viewport"><video id="video" playsinline muted></video><canvas id="canvas" hidden></canvas></div>

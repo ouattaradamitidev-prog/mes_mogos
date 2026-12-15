@@ -1,11 +1,11 @@
 {% for g, url, wa in rows %}
 <tr>
-  <td>{{ g.name }}{% if g.table %} <span class="chip">Table {{ g.table }}</span>{% endif %}</td>
-  <td class="nowrap">{{ g.phone|default:"—" }}</td>
+  <td class="cell-title">{{ g.name }}{% if g.table %} <span class="chip">Table {{ g.table }}</span>{% endif %}</td>
+  <td class="nowrap" data-label="Téléphone">{{ g.phone|default:"—" }}</td>
   <td><span class="chip chip-{{ g.status }}">{{ g.get_status_display }}</span></td>
-  <td>{{ g.seats }}</td>
-  <td class="small">{% for c in g.ceremonies.all %}{{ c.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
-  <td class="small nowrap">{% if g.opened_at %}Ouvert le {{ g.opened_at|date:"j/m H:i" }}{% else %}Pas encore ouvert{% endif %}</td>
+  <td data-label="Places">{{ g.seats }}</td>
+  <td class="small" data-label="Cérémonies">{% for c in g.ceremonies.all %}{{ c.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+  <td class="small nowrap" data-label="Lien">{% if g.opened_at %}Ouvert le {{ g.opened_at|date:"j/m H:i" }}{% else %}Pas encore ouvert{% endif %}</td>
   <td class="nowrap">
     <a class="btn btn-small btn-whatsapp" target="_blank" rel="noopener" href="{{ wa }}">WhatsApp</a>
     <a href="{% url 'events:guest_edit' event.slug g.pk %}">Modifier</a>

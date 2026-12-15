@@ -319,6 +319,9 @@ input[type=range] { width: 100%; accent-color: var(--tomato); }
   .table thead { display: none; }
   .table tr { display: block; border-bottom: 2px solid var(--cream); padding: .55rem 0; }
   .table td { display: block; border: 0; padding: .1rem .75rem; }
+  /* En-têtes masqués : chaque valeur garde son intitulé. */
+  .table td[data-label]::before { content: attr(data-label) " : "; color: var(--muted); font-size: .85em; }
+  .table td.cell-title { font-weight: 700; }
 }
 
 /* ---------- placement sur le carton envoyé ---------- */

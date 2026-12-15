@@ -9,7 +9,7 @@ enregistrées hors ligne sont envoyées au serveur dès que le réseau revient
 import hashlib
 import json
 import logging
-from datetime import timedelta
+from datetime import time, timedelta
 
 from django.contrib.auth.decorators import login_required
 from django.contrib.staticfiles import finders
@@ -37,12 +37,37 @@ def _scan_event(request, slug):
     return event
 
 
+def default_ceremony(ceremonies, now=None):
+    """Cérémonie choisie d'office à l'ouverture du scan : celle du jour (s'il
+    y en a plusieurs, la dernière commencée, sinon la première de la
+    journée), sinon la prochaine à venir, sinon la première. Un contrôleur
+    qui oublie de la changer ne voit pas tous les invités en « Pas invité à
+    cette cérémonie »."""
+    now = timezone.localtime(now)
+    today, clock = now.date(), now.time()
+    dated = sorted((c for c in ceremonies if c.date), key=lambda c: (c.date, c.time or time.min))
+    todays = [c for c in dated if c.date == today]
+    if todays:
+        started = [c for c in todays if c.time and c.time <= clock]
+        return started[-1] if started else todays[0]
+    upcoming = [c for c in dated if c.date > today]
+    if upcoming:
+        return upcoming[0]
+    return ceremonies[0] if ceremonies else None
+
+
 @login_required
 def scan_page(request, slug):
     event = get_event_for_role(request, slug, SCAN)
     if not event.plan.qr_codes:
         return render(request, "events/scan_unavailable.html", {"event": event})
-    return render(request, "events/scan.html", {"event": event, "ceremonies": event.ceremonies.all()})
+    ceremonies = list(event.ceremonies.all())
+    selected = default_ceremony(ceremonies)
+    return render(
+        request,
+        "events/scan.html",
+        {"event": event, "ceremonies": ceremonies, "selected": selected.pk if selected else None},
+    )
 
 
 # Fichiers gardés sur le téléphone par le service worker pour que la page de

@@ -48,7 +48,7 @@
     <thead><tr><th>Cérémonie</th><th>Date</th><th>Invités</th><th>Personnes</th>{% if event.plan.qr_codes %}<th>Arrivés</th>{% endif %}</tr></thead>
     <tbody>
     {% for row in per_ceremony %}
-      <tr><td>{{ row.ceremony.name }}</td><td>{{ row.ceremony.date|date:"j M Y"|default:"—" }}</td><td>{{ row.guests }}</td><td>{{ row.people }}</td>{% if event.plan.qr_codes %}<td>{{ row.arrived }}</td>{% endif %}</tr>
+      <tr><td class="cell-title">{{ row.ceremony.name }}</td><td data-label="Date">{{ row.ceremony.date|date:"j M Y"|default:"—" }}</td><td data-label="Invités">{{ row.guests }}</td><td data-label="Personnes">{{ row.people }}</td>{% if event.plan.qr_codes %}<td data-label="Arrivés">{{ row.arrived }}</td>{% endif %}</tr>
     {% endfor %}
     </tbody>
   </table>
