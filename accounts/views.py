@@ -12,7 +12,7 @@ from django.views.decorators.http import require_POST
 from . import devices, limits
 from .forms import CodeForm, CurrentPhoneForm, PhoneChangeForm, PhoneForm
 from .models import PhoneCode, User
-from .sms import send_sms
+from .tasks import queue_sms
 
 
 def _safe_next(request, default):
@@ -22,14 +22,15 @@ def _safe_next(request, default):
     return default
 
 
-def issue_code(request, phone, label="votre code", purpose=PhoneCode.Purpose.LOGIN):
+def issue_code(request, phone, label="votre code", purpose=PhoneCode.Purpose.LOGIN, event=None):
     """Envoie un code par SMS si les limites le permettent (accounts/limits.py).
+    `event` : événement d'un code d'invité (plafond par événement).
     Renvoie limits.OK ou la raison du refus (TOO_SOON, LIMITED, LOCKED)."""
-    status = limits.check_send(request, phone, purpose)
+    status = limits.check_send(request, phone, purpose, event)
     if status != limits.OK:
         return status
-    code = PhoneCode.issue(phone, purpose, ip=limits.client_ip(request))
-    send_sms(phone, f"{settings.PLATFORM_NAME} : {label} est {code}. Il expire dans 10 minutes.")
+    code = PhoneCode.issue(phone, purpose, ip=limits.client_ip(request), event=event)
+    queue_sms(phone, f"{settings.PLATFORM_NAME} : {label} est {code}. Il expire dans 10 minutes.")
     return limits.OK
 
 
@@ -184,7 +185,7 @@ def phone_change_verify(request):
                 # Les autres appareils connectés sont déconnectés ; celui-ci reste.
                 request.user.end_other_sessions(request)
                 response = redirect(settings.LOGIN_REDIRECT_URL)
-                send_sms(
+                queue_sms(
                     old_phone,
                     f"{settings.PLATFORM_NAME} : le numéro de votre compte a été remplacé. "
                     "Si vous n'êtes pas à l'origine de ce changement, contactez le support.",

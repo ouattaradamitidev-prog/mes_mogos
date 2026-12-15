@@ -61,7 +61,13 @@ def client_ip(request):
     return request.META.get("REMOTE_ADDR") or None
 
 
-def check_send(request, phone, purpose):
+def event_daily_cap(event):
+    """Codes d'invités que cet événement peut faire envoyer en 24 heures."""
+    listed = event.guests.exclude(phone="").count()
+    return max(settings.GUEST_SMS_CODES_PER_EVENT_MIN, listed * settings.GUEST_SMS_CODES_PER_GUEST)
+
+
+def check_send(request, phone, purpose, event=None):
     """Renvoie OK si un code peut être envoyé maintenant, sinon la raison."""
     if PhoneCode.locked(phone, purpose):
         return LOCKED
@@ -88,6 +94,9 @@ def check_send(request, phone, purpose):
         ):
             logger.warning("Limite d'envoi de codes atteinte pour l'IP %s", ip)
             return LIMITED
+    if event is not None and codes.filter(event=event, created_at__gte=day).count() >= event_daily_cap(event):
+        logger.warning("Plafond quotidien de SMS atteint pour l'événement %s", event.pk)
+        return LIMITED
     for group, cap, label in (
         (ACCOUNT_SMS_PURPOSES, settings.SMS_CODES_DAILY_MAX, "connexions"),
         (GUEST_PURPOSES, settings.GUEST_SMS_CODES_DAILY_MAX, "invités"),

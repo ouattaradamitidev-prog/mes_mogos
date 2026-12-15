@@ -6,7 +6,7 @@ vérifier ce qu'il verra : il ne le lie pas à son téléphone.
 """
 
 from django.contrib import messages
-from django.http import FileResponse, Http404
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
@@ -15,6 +15,7 @@ from accounts import limits
 from accounts.forms import CodeForm
 from accounts.models import PhoneCode
 from accounts.views import issue_code
+from config.files import private_file_response
 
 from . import guest_links
 from .forms import FOREIGN_HINT, GuestJoinForm, GuestReplyForm
@@ -224,7 +225,7 @@ def join(request, token):
                 # que personne ne prenne le carton d'un autre invité. Le code
                 # prouve que le numéro est le sien : un carton déjà ouvert
                 # ailleurs (autre navigateur, nouveau téléphone) vient ici.
-                status = issue_code(request, phone, SMS_CODE, PhoneCode.Purpose.GUEST)
+                status = issue_code(request, phone, SMS_CODE, PhoneCode.Purpose.GUEST, event)
                 if status in (limits.OK, limits.TOO_SOON):
                     request.session[JOIN_KEY] = {"event": event.pk, "guest": guest.pk}
                     if status == limits.TOO_SOON:
@@ -286,7 +287,7 @@ def join_resend(request, token):
     guest = _pending_guest(request, event)
     if guest is None:
         return redirect("events:join", token)
-    status = issue_code(request, guest.phone, SMS_CODE, PhoneCode.Purpose.GUEST)
+    status = issue_code(request, guest.phone, SMS_CODE, PhoneCode.Purpose.GUEST, event)
     if status == limits.OK:
         messages.success(request, "Nouveau code envoyé.")
     else:
@@ -327,6 +328,6 @@ def cover(request, slug):
     )
     if not allowed or not event.cover:
         raise Http404
-    resp = FileResponse(event.cover.open("rb"))
+    resp = private_file_response(event.cover)
     resp["Cache-Control"] = "private, max-age=3600"
     return resp

@@ -129,15 +129,17 @@ class PhoneCode(models.Model):
     # Adresse IP du demandeur : sert aux limites d'envoi (accounts/limits.py).
     # Supprimée avec le code au bout de quelques jours (purge_expired).
     ip = models.GenericIPAddressField(null=True, blank=True, db_index=True)
+    # Événement d'un code d'invité : plafond d'envoi par événement.
+    event = models.ForeignKey("events.Event", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
 
     class Meta:
         ordering = ["-created_at"]
 
     @classmethod
-    def issue(cls, phone, purpose=Purpose.LOGIN, ip=None):
+    def issue(cls, phone, purpose=Purpose.LOGIN, ip=None, event=None):
         code = f"{secrets.randbelow(1_000_000):06d}"
         cls.objects.filter(phone=phone, purpose=purpose, used=False).update(used=True)
-        cls.objects.create(phone=phone, purpose=purpose, code_hash=make_password(code), ip=ip)
+        cls.objects.create(phone=phone, purpose=purpose, code_hash=make_password(code), ip=ip, event=event)
         return code
 
     @classmethod

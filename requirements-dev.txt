@@ -1,0 +1,4 @@
+# Outils de développement (pas installés sur le serveur).
+-r requirements.txt
+# Test de charge : voir loadtest/locustfile.py.
+locust==2.48.0

@@ -86,7 +86,7 @@ def guest_on_this_device(request, event):
 # pour savoir qui est invité. Les essais réussis ne comptent pas, et la
 # limite est propre à chaque événement : des invités qui partagent une
 # adresse IP (réseau mobile, wifi de la salle) ne se gênent pas entre eux.
-JOIN_FAILURES_PER_HOUR = 20
+JOIN_FAILURES_PER_HOUR = settings.JOIN_FAILURES_PER_HOUR
 JOIN_BLOCKED = "Trop d'essais avec des numéros refusés. Réessayez dans une heure."
 
 

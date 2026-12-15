@@ -26,7 +26,7 @@ from django.views.decorators.http import require_POST
 from . import devices, limits
 from .forms import CodeForm, PhoneChangeForm, PhoneForm
 from .models import PhoneCode, User
-from .sms import send_sms
+from .tasks import queue_sms
 from .views import apply_phone_change, issue_code
 
 logger = logging.getLogger("mesmogos")
@@ -200,7 +200,7 @@ def _notify_change(user, old_phone):
     # Le changement est déjà fait : une panne d'envoi ne doit pas afficher
     # une erreur à l'utilisateur, qui croirait sa récupération échouée.
     try:
-        send_sms(old_phone, message)
+        queue_sms(old_phone, message)
     except Exception:
         logger.exception("SMS de prévenance non envoyé (compte %s)", user.pk)
     send_mail(f"{settings.PLATFORM_NAME} : numéro de téléphone modifié", message, None, [user.email], fail_silently=True)

@@ -2,3 +2,7 @@
 -r requirements.txt
 gunicorn>=23,<24
 psycopg[binary]>=3.2,<4
+# Suivi des erreurs (actif si SENTRY_DSN est défini).
+sentry-sdk==3.1.0
+# Stockage des fichiers hors du serveur (actif si S3_BUCKET est défini).
+django-storages[s3]==1.14.6

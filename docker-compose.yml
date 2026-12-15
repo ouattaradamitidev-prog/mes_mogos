@@ -22,12 +22,56 @@ services:
     environment:
       POSTGRES_HOST: db
       TRUSTED_PROXY_COUNT: "1"
+      # Fichiers privés envoyés par nginx après vérification par Django.
+      MEDIA_ACCEL_PREFIX: /fichiers-internes/
     depends_on:
       db:
         condition: service_healthy
     volumes:
       - media_private:/app/media_private
       - staticfiles:/app/staticfiles
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/sante/', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # File de tâches : versions réduites des photos, envoi des codes SMS.
+  # Plusieurs workers possibles : docker compose up -d --scale worker=3
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+    # Les migrations sont faites par le service web.
+    entrypoint: ["python", "manage.py"]
+    command: ["db_worker", "--interval", "1"]
+    depends_on:
+      db:
+        condition: service_healthy
+      web:
+        condition: service_started
+    volumes:
+      - media_private:/app/media_private
+
+  # Sauvegarde quotidienne de la base dans ./sauvegardes (deploy/backup.sh).
+  # À copier hors du serveur : voir README, « Sauvegardes ».
+  backup:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    entrypoint: ["sh", "/backup.sh"]
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./sauvegardes:/sauvegardes
+    depends_on:
+      db:
+        condition: service_healthy
 
   nginx:
     image: nginx:1.27-alpine
@@ -37,6 +81,7 @@ services:
     volumes:
       - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - staticfiles:/app/staticfiles:ro
+      - media_private:/app/media_private:ro
     depends_on:
       - web
 

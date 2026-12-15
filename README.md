@@ -42,7 +42,7 @@ py -m venv .venv
 | Cartons | Gardés en cache sur disque (`CACHES["cards"]`, dossier `CARD_CACHE_DIR`, partagé par les processus gunicorn, 1 500 cartons au plus) tant que rien de ce qui s'affiche ne change : nom, accompagnants, table et QR code de l'invité, événement, cérémonies, modèle, images (ouvrir le carton ou recevoir le SMS des photos ne le redessine pas) ; cartons périmés (6 h) effacés du disque par `purge_expired` |
 | Quota de stockage | Compte l'espace réellement occupé : original et versions réduites |
 | Politique de sécurité du contenu | Sur toutes les pages (`SECURE_CSP`) : scripts du site et de cdn.jsdelivr.net (animations de l'accueil), scripts intégrés avec nonce, aucun `onclick` dans les pages (`static/js/app.js` gère `data-confirm`) ; image et vidéo de l'accueil autorisées depuis leurs hôtes actuels, à rapatrier dans `static/` |
-| Limites d'envoi | Avant chaque code (SMS ou e-mail) : 1 par minute et par usage, 5 par heure et 10 par jour par numéro, 30 par heure et 100 par jour par adresse IP (sauf codes des invités : ils ne partent que vers des numéros de la liste, et des centaines d'invités partagent souvent la même adresse), plafond de 3 000 codes SMS de connexion par jour pour la plateforme et plafond séparé de 3 000 codes invités (`GUEST_SMS_CODES_DAILY_MAX`) : un grand mariage ne bloque pas les connexions ; numéro bloqué 24 h après 10 codes faux. Réglables par variables d'environnement ; comptés en base (`accounts/limits.py`) |
+| Limites d'envoi | Avant chaque code (SMS ou e-mail) : 1 par minute et par usage, 5 par heure et 10 par jour par numéro, 60 par heure et 300 par jour par adresse IP (sauf codes des invités : ils ne partent que vers des numéros de la liste, et des centaines d'invités partagent souvent la même adresse), plafond de 3 000 codes SMS de connexion par jour pour la plateforme et plafond séparé de 3 000 codes invités (`GUEST_SMS_CODES_DAILY_MAX`) : un grand mariage ne bloque pas les connexions ; plafond de codes invités propre à chaque événement (3 par invité de la liste, 50 au minimum, `GUEST_SMS_CODES_PER_GUEST`, `GUEST_SMS_CODES_PER_EVENT_MIN`) : un seul événement ne peut pas épuiser le plafond commun des autres clients ; numéro bloqué 24 h après 10 codes faux. Réglables par variables d'environnement ; comptés en base (`accounts/limits.py`) |
 | Sessions | Changement de numéro et récupération ferment les sessions des autres appareils ; bouton « Déconnecter mes autres appareils » |
 | Nouvel appareil | Pour un compte avec e-mail confirmé, une connexion depuis un appareil inconnu demande aussi un code par e-mail (protège contre une puce réattribuée) ; appareil reconnu un an (cookie signé) |
 | Suppression du compte | `/compte/supprimer/` : anonymisation (numéro, nom, e-mail, rôles) ; refusée tant que l'utilisateur organise un événement non archivé |
@@ -63,7 +63,7 @@ py -m venv .venv
 | Équipe | Co-organisateur, photographe, contrôleur d'entrée invités par lien à usage unique, droits séparés |
 | Contrôle à l'entrée | Page de scan (caméra du navigateur), vert / orange / rouge, liste gardée hors ligne, synchronisation au retour du réseau ; service worker (`/tableau/<slug>/scan/sw.js`) qui garde la page, jsQR, le CSS et les polices sur le téléphone : la page s'ouvre sans réseau une fois visitée en ligne. Un carton lu au même instant par deux contrôleurs n'est accepté qu'une fois. L'heure d'un scan hors ligne vient du téléphone, sauf si elle est impossible (avant la création de l'événement, dans le futur) : l'heure de réception est alors retenue. La liste des invités est effacée du téléphone à la déconnexion, ou dès que l'accès au scan est retiré ; recherche par nom dans la liste gardée hors ligne et « Marquer arrivé » (téléphone déchargé, carton oublié, QR code illisible ou périmé), arrivée enregistrée comme un scan. Cérémonie choisie d'office : celle du jour (la dernière commencée), sinon la prochaine à venir |
 | Bibliothèques | HTMX et jsQR hébergés sur le site (`static/vendor/`, sources et empreintes dans `SOURCES.md`) ; plus de CDN dans l'application (la landing charge encore GSAP et Lenis depuis jsDelivr) |
-| Galerie | Dépôt par glisser-déposer avec nouvel essai automatique, albums par cérémonie, versions allégées, filigrane optionnel, masquage, suppression définitive (fichiers effacés), publication ; invités prévenus une seule fois : par SMS avec leur lien personnel dans les formules avec rappels SMS (envoyés par la tâche `send_gallery_sms`, pas pendant la publication), sinon par l'organisateur sur WhatsApp (message « Photos ») ; SMS envoyé une seule fois (dépublier puis republier ne renvoie rien et ne prolonge pas la conservation, comptée depuis la première publication), liens signés qui expirent après 6 heures (accès revérifié à chaque fichier : équipe, ou invité confirmé dont le lien est ouvert sur ce téléphone), ZIP pour l'organisateur produit au fil du téléchargement (pas de copie sur disque, noms nettoyés). Photo coupée ou abîmée refusée avec un message (fichiers déjà écrits effacés) ; JPEG décodés en taille réduite, jusqu'à 210 mégapixels (60 pour les autres formats). Type de chaque fichier reconnu d'après son contenu (JPG, PNG, WEBP, GIF ; MP4, MOV, M4V, WEBM), extension imposée en conséquence, et médias servis avec une politique qui interdit d'exécuter quoi que ce soit |
+| Galerie | Dépôt par glisser-déposer avec nouvel essai automatique, albums par cérémonie, versions allégées, filigrane optionnel, masquage, suppression définitive (fichiers effacés), publication ; invités prévenus une seule fois : par SMS avec leur lien personnel dans les formules avec rappels SMS (envoyés par la tâche `send_gallery_sms`, pas pendant la publication), sinon par l'organisateur sur WhatsApp (message « Photos ») ; SMS envoyé une seule fois (dépublier puis republier ne renvoie rien et ne prolonge pas la conservation, comptée depuis la première publication), liens signés qui expirent après 6 heures (accès revérifié à chaque fichier : équipe, ou invité confirmé dont le lien est ouvert sur ce téléphone), ZIP pour l'organisateur produit au fil du téléchargement (pas de copie sur disque, noms nettoyés). Versions allégées faites en arrière-plan par le worker (la photo est montrée aux invités dès qu'elle est prête, « Photo en préparation… » pour l'équipe ; photo restée en préparation remise dans la file chaque nuit) ; photo coupée ou abîmée refusée dès l'envoi par une vérification rapide ; JPEG décodés en taille réduite, jusqu'à 210 mégapixels (60 pour les autres formats). Type de chaque fichier reconnu d'après son contenu (JPG, PNG, WEBP, GIF ; MP4, MOV, M4V, WEBM), extension imposée en conséquence, et médias servis avec une politique qui interdit d'exécuter quoi que ce soit |
 | Formules | Découverte, Essentiel, Premium, Prestige ; limites appliquées (invités, cérémonies, QR, galerie, vidéo, stockage, adresse personnalisée, mention de la plateforme). La limite d'invités tient même avec des réponses simultanées (verrou sur l'événement) et s'applique aussi aux confirmations faites par l'organisateur. L'interface n'affiche que ce que la formule payée inclut (onglets Galerie et Scan, rôles Photographe et Contrôleur, adresse personnalisée, réglage de la galerie, placement du QR code), et le serveur refuse le reste. Une formule n'est activée qu'au paiement confirmé, et un paiement confirmé en retard pour une formule inférieure ne la fait pas redescendre. Un seul paiement en cours par événement : en commencer un nouveau annule le précédent (et chez l'agrégateur, via `cancel()` du backend). Si l'organisateur paie quand même les deux, l'argent est enregistré et la somme en trop est marquée « à rembourser » : message sur la page Formule, filtre « À rembourser » et action « Marquer comme remboursé » dans l'admin |
 | Tâches | `send_gallery_sms` (toutes les 10 minutes : SMS « les photos sont en ligne » aux invités confirmés, une seule fois par invité, publications des 7 derniers jours ; échec réessayé à l'exécution suivante), `send_reminders` (rappel SMS la veille avec le lien personnel, formules avec rappels SMS, invités avec numéro, une seule fois par invité et par cérémonie même si la commande tourne deux fois ; un SMS en échec est réessayé à l'exécution suivante sans bloquer les autres), `purge_expired` (fin de conservation : galerie publiée selon la formule, sinon `EVENT_RETENTION_MONTHS` = 3 mois après la dernière cérémonie, ou `UNDATED_EVENT_RETENTION_MONTHS` = 12 mois après la création sans date ; médias, couverture et image du carton supprimés, invités anonymisés, événement archivé et plus retraité ensuite ; puis codes et adresses IP de plus de 7 jours, comptes inactifs si `ACCOUNT_INACTIVE_MONTHS` > 0) |
 | Équipe | Liens d'invitation à usage unique, valables 7 jours, annulables depuis la page Équipe |
@@ -78,6 +78,18 @@ Les tests `tests/test_events.py::IsolationTests` le vérifient.
 Support : un utilisateur sans e-mail confirmé qui a perdu son numéro passe par
 l'équipe, qui change le numéro dans l'admin (`/equipe-root/`) après avoir vérifié
 son identité.
+
+## Plusieurs clients en même temps
+
+| Sujet | Fonctionnement |
+|---|---|
+| File de tâches | Le travail lent ne se fait pas pendant les pages : versions réduites des photos (`gallery/tasks.py`) et envoi des codes SMS (`accounts/tasks.py`) passent par une file gardée dans PostgreSQL (`django-tasks-db`), traitée par le service `worker` (`manage.py db_worker`, plusieurs possibles : `docker compose up -d --scale worker=3`). En local et dans les tests, les tâches s'exécutent aussitôt (`TASKS_BACKEND`). Tâches terminées effacées après 7 jours par `purge_expired` |
+| Fichiers | Django vérifie l'accès à chaque photo, vidéo ou couverture, puis nginx envoie le fichier (`X-Accel-Redirect`, `MEDIA_ACCEL_PREFIX`, `config/files.py`) : un téléchargement long n'occupe pas Django, et les vidéos se lisent par morceaux (iPhone). Avec un stockage S3 (`S3_BUCKET`), redirection vers un lien signé de 5 minutes |
+| Capacité | `WEB_WORKERS` × `WEB_THREADS` requêtes traitées en même temps (12 par défaut, `config/gunicorn.conf.py`), réglable dans `.env` ; chaque processus redémarre régulièrement (mémoire stable) |
+| Page de santé | `/sante/` : « ok » si la base répond, sinon 503 ; utilisée par docker et à brancher sur une alerte de disponibilité |
+| Sauvegardes | Service `backup` : copie compressée de la base chaque jour dans `./sauvegardes`, gardée 14 jours (`deploy/backup.sh`, restauration décrite dans le fichier). **À copier hors du serveur** |
+| Erreurs | Sentry ou compatible si `SENTRY_DSN` est défini, sans adresse IP, cookies ni contenu des formulaires |
+| Test de charge | `loadtest/locustfile.py` (Locust, `requirements-dev.txt`) : visiteurs, invités et organisateurs en même temps ; `manage.py loadtest_session <slug>` donne les valeurs à utiliser. Uniquement sur un serveur de test |
 
 ## Tests
 
@@ -101,15 +113,18 @@ maximales réellement appliqués).
    auprès de l'API de l'agrégateur, et annuler dans `cancel()` une transaction
    remplacée par un nouveau paiement. Les trop-perçus se remboursent chez
    l'agrégateur, puis se marquent « remboursé » dans l'admin.
-4. **Stockage des médias** : `django-storages` vers Cloudflare R2 ou Backblaze B2,
-   plus un CDN.
-5. **Celery + Redis** : sortir des requêtes la génération des cartons, des miniatures,
-   la conversion des vidéos (FFmpeg) et l'envoi des SMS ; planifier
-   `send_reminders`, `send_gallery_sms` et `purge_expired`.
-6. **Avant chaque mise en ligne** : `manage.py check --deploy` ne doit plus afficher
+4. **Stockage des médias** : choisir un service compatible S3 et renseigner
+   `S3_*` (déjà géré par `django-storages`) ; nécessaire avant un deuxième serveur.
+5. **Sauvegardes hors du serveur** : copier `./sauvegardes` ailleurs chaque jour
+   (stockage S3, autre serveur) et tester une restauration.
+6. **Surveillance** : créer un compte Sentry (ou compatible) et renseigner
+   `SENTRY_DSN` ; brancher une alerte de disponibilité sur `/sante/`.
+7. **Test de charge** sur un serveur de test identique à la production, avant le
+   lancement (`loadtest/locustfile.py`).
+8. **Avant chaque mise en ligne** : `manage.py check --deploy` ne doit plus afficher
    d'alerte `mesmogos.W00x`.
-7. **Hébergement** : sur un VPS avec Docker, copier `.env.example` en `.env`, le
-   remplir, puis `docker compose up -d --build` (PostgreSQL, gunicorn, nginx ;
+9. **Hébergement** : sur un VPS avec Docker, copier `.env.example` en `.env`, le
+   remplir, puis `docker compose up -d --build` (PostgreSQL, gunicorn, worker, sauvegardes, nginx ;
    `Dockerfile`, `docker-compose.yml`, `deploy/`). Au démarrage, le conteneur
    applique `migrate`, `collectstatic` et `check --deploy`. Dépendances du
    serveur : `requirements-prod.txt`. Reste à brancher le certificat HTTPS et
@@ -117,9 +132,9 @@ maximales réellement appliqués).
    les 10 minutes, `purge_expired` chaque nuit : `docker compose exec web python manage.py …` depuis cron).
    Ajuster les limites d'envoi (`OTP_MAX_PER_IP_*`, `SMS_CODES_DAILY_MAX`, `GUEST_SMS_CODES_DAILY_MAX`) selon le
    trafic réel et le budget SMS.
-8. Polices du carton : déposer les fichiers `.ttf` (ex. Playfair Display, Inter)
+10. Polices du carton : déposer les fichiers `.ttf` (ex. Playfair Display, Inter)
    dans `static/fonts/`.
-9. Faire valider les textes légaux (`templates/legal.html`, qui décrit le
+11. Faire valider les textes légaux (`templates/legal.html`, qui décrit le
    fonctionnement réel du site), renseigner `CONTACT_EMAIL`, faire la déclaration
    ARTCI, et fixer la durée de
    conservation des comptes inactifs (`ACCOUNT_INACTIVE_MONTHS`, désactivée par défaut).

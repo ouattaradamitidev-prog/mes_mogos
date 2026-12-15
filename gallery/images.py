@@ -1,7 +1,7 @@
 """Versions allégées des photos (affichage mobile) et filigrane optionnel.
 
-En production, ce traitement et la conversion des vidéos (FFmpeg, plusieurs
-qualités) passent dans des tâches Celery.
+Les versions réduites sont faites en arrière-plan (gallery/tasks.py) : à
+l'envoi, check_photo() vérifie seulement, vite, que la photo se lit en entier.
 """
 
 import io
@@ -40,6 +40,23 @@ def _resized(img, size, watermark=""):
     buf = io.BytesIO()
     copy.save(buf, "JPEG", quality=82, optimize=True, progressive=True)
     return ContentFile(buf.getvalue())
+
+
+def check_photo(uploaded):
+    """Vérification rapide à l'envoi : la photo se décode jusqu'au bout. Une
+    photo coupée par une coupure de réseau est refusée tout de suite, pendant
+    que le photographe peut encore la renvoyer. Les JPEG sont décodés en tout
+    petit (1/8), ce qui coûte peu ; les autres formats ont déjà été vérifiés
+    par detect_media() (img.verify())."""
+    try:
+        with Image.open(uploaded) as img:
+            if img.format == "JPEG":
+                img.draft("RGB", (64, 64))
+                img.load()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise PhotoRejected("Photo illisible ou incomplète : renvoyez-la depuis l'appareil.") from exc
+    finally:
+        uploaded.seek(0)
 
 
 def build_variants(media, watermark=""):

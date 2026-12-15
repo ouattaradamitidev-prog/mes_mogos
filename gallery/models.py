@@ -45,6 +45,10 @@ class Media(models.Model):
     original_name = models.CharField(max_length=255, blank=True)
     size = models.PositiveBigIntegerField(default=0)  # octets sur le disque, versions réduites comprises
     hidden = models.BooleanField("masquée", default=False)
+    # Faux tant que les versions réduites d'une photo sont en préparation
+    # (gallery/tasks.py) : la photo n'est pas encore montrée aux invités.
+    ready = models.BooleanField("prête", default=True)
+    watermark = models.CharField("filigrane", max_length=150, blank=True)  # nom du photographe, si demandé
     uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

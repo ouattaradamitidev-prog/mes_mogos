@@ -53,7 +53,23 @@ INSTALLED_APPS = [
     "accounts",
     "events",
     "gallery",
+    "django_tasks_db",
 ]
+
+# File de tâches : le travail lent (versions réduites des photos, envoi des
+# codes SMS) est fait par un programme à part (`manage.py db_worker`, service
+# « worker » de docker-compose.yml) pour que les pages répondent tout de suite,
+# quel que soit le nombre de clients actifs. Les tâches sont gardées dans
+# PostgreSQL : rien à installer de plus. En local (SQLite) et pour les tests,
+# elles s'exécutent aussitôt, sans worker.
+TASKS = {
+    "default": {
+        "BACKEND": env(
+            "TASKS_BACKEND",
+            "django_tasks_db.DatabaseBackend" if env("POSTGRES_DB") else "django.tasks.backends.immediate.ImmediateBackend",
+        )
+    }
+}
 
 # Politique de sécurité du contenu : deuxième barrière si un contenu
 # s'affichait un jour sans échappement. Scripts du site seulement (et ceux de
@@ -77,6 +93,7 @@ SECURE_CSP = {
 }
 
 MIDDLEWARE = [
+    "config.health.HealthCheckMiddleware",  # /sante/, avant tout le reste
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -162,6 +179,46 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 # stockage S3 (Cloudflare R2, Backblaze B2) via django-storages.
 MEDIA_ROOT = BASE_DIR / "media_private"
 MEDIA_URL = "/fichiers-prives/"  # jamais servi tel quel
+# Préfixe interne de nginx pour les fichiers privés (voir config/files.py et
+# deploy/nginx.conf) ; vide = Django envoie les fichiers lui-même.
+MEDIA_ACCEL_PREFIX = env("MEDIA_ACCEL_PREFIX", "")
+
+# Stockage des fichiers hors du serveur (service compatible S3 : AWS, OVH,
+# Scaleway, Wasabi…), indispensable pour passer à plusieurs serveurs. Sans
+# S3_BUCKET, les fichiers restent sur le disque (MEDIA_ROOT). Les fichiers
+# sont privés : chaque accès passe par un lien signé qui expire (config/files.py).
+if env("S3_BUCKET"):
+    STORAGES = {
+        "default": {
+            "BACKEND": "storages.backends.s3.S3Storage",
+            "OPTIONS": {
+                "bucket_name": env("S3_BUCKET"),
+                "endpoint_url": env("S3_ENDPOINT_URL") or None,
+                "region_name": env("S3_REGION") or None,
+                "access_key": env("S3_ACCESS_KEY_ID"),
+                "secret_key": env("S3_SECRET_ACCESS_KEY"),
+                "default_acl": "private",
+                "querystring_auth": True,
+                "querystring_expire": 300,
+                "file_overwrite": False,
+            },
+        },
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    }
+
+# Suivi des erreurs (Sentry ou compatible) : actif seulement si SENTRY_DSN est
+# défini. Aucune donnée personnelle envoyée : ni adresse IP, ni cookies, ni
+# contenu des formulaires (numéros, codes).
+if env("SENTRY_DSN"):
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=env("SENTRY_DSN"),
+        environment=env("SENTRY_ENVIRONMENT", "production"),
+        send_default_pii=False,
+        max_request_body_size="never",
+        traces_sample_rate=float(env("SENTRY_TRACES_SAMPLE_RATE", "0")),
+    )
 # Durée de validité d'un lien (secondes). L'accès est revérifié à chaque
 # fichier (invité connecté et confirmé) : un lien transmis à quelqu'un d'autre
 # ne sert à rien. 6 heures laissent le temps de parcourir une grande galerie
@@ -185,14 +242,23 @@ OTP_MAX_PER_NUMBER_HOUR = int(env("OTP_MAX_PER_NUMBER_HOUR", "5"))
 OTP_MAX_PER_NUMBER_DAY = int(env("OTP_MAX_PER_NUMBER_DAY", "10"))
 # Par adresse IP. Les opérateurs mobiles partagent souvent une même IP entre
 # beaucoup d'abonnés : ne pas descendre trop bas.
-OTP_MAX_PER_IP_HOUR = int(env("OTP_MAX_PER_IP_HOUR", "30"))
-OTP_MAX_PER_IP_DAY = int(env("OTP_MAX_PER_IP_DAY", "100"))
+OTP_MAX_PER_IP_HOUR = int(env("OTP_MAX_PER_IP_HOUR", "60"))
+OTP_MAX_PER_IP_DAY = int(env("OTP_MAX_PER_IP_DAY", "300"))
 # Plafond de codes envoyés par SMS sur toute la plateforme en 24 heures
 # (coupe-circuit budgétaire).
 SMS_CODES_DAILY_MAX = int(env("SMS_CODES_DAILY_MAX", "3000"))
 # Plafond à part pour les codes des invités (lien commun, formules avec SMS) :
 # les invités d'un grand mariage n'épuisent pas celui des connexions.
 GUEST_SMS_CODES_DAILY_MAX = int(env("GUEST_SMS_CODES_DAILY_MAX", "3000"))
+# Plafond par événement en 24 heures : GUEST_SMS_CODES_PER_GUEST codes par
+# invité de la liste (au moins GUEST_SMS_CODES_PER_EVENT_MIN). Un seul grand
+# événement ne peut pas épuiser le plafond commun au détriment des autres
+# clients.
+GUEST_SMS_CODES_PER_GUEST = int(env("GUEST_SMS_CODES_PER_GUEST", "3"))
+GUEST_SMS_CODES_PER_EVENT_MIN = int(env("GUEST_SMS_CODES_PER_EVENT_MIN", "50"))
+# Numéros refusés par heure sur le lien commun, par événement et adresse IP
+# (events/guest_links.py).
+JOIN_FAILURES_PER_HOUR = int(env("JOIN_FAILURES_PER_HOUR", "60"))
 # Codes faux tolérés par numéro en 24 heures avant blocage.
 OTP_MAX_FAILURES_PER_DAY = int(env("OTP_MAX_FAILURES_PER_DAY", "10"))
 # Connexion à l'administration (mot de passe) : échecs tolérés par fenêtre.

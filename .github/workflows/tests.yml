@@ -44,6 +44,8 @@ jobs:
       # Avec PostgreSQL, le debug est coupé par défaut (production) ; les
       # tests le demandent pour garder http sans redirection vers HTTPS.
       DJANGO_DEBUG: "true"
+      # Tâches exécutées aussitôt pendant les tests (pas de worker).
+      TASKS_BACKEND: django.tasks.backends.immediate.ImmediateBackend
 
     steps:
       - uses: actions/checkout@v5

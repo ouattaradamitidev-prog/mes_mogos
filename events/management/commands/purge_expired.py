@@ -10,7 +10,9 @@ déclaration ARTCI.
 
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.sessions.models import Session
+from django.core.management import call_command
 from django.core.management.base import BaseCommand
 from django.db.models import Max
 from django.utils import timezone
@@ -19,6 +21,8 @@ from accounts.deletion import anonymize_user, inactive_users
 from accounts.models import LoginFailure, PhoneCode
 from events.cards import purge_card_cache
 from events.models import Event, JoinFailure
+from gallery.models import Media
+from gallery.tasks import build_media_variants
 from events.retention import archive_event, event_expires_at
 
 
@@ -49,6 +53,18 @@ class Command(BaseCommand):
             if not dry_run:
                 archive_event(event)
         self.stdout.write(self.style.SUCCESS(f"{count} événement(s) expiré(s)."))
+
+        # Photos restées en préparation (worker arrêté, redémarrage du
+        # serveur pendant le traitement) : remises dans la file.
+        stuck = list(Media.objects.filter(ready=False, created_at__lt=now - timedelta(hours=1)).values_list("pk", flat=True))
+        if not dry_run:
+            for pk in stuck:
+                build_media_variants.enqueue(pk)
+        self.stdout.write(f"{len(stuck)} photo(s) en préparation remise(s) dans la file.")
+
+        # Tâches terminées de plus de 7 jours (file de tâches en base).
+        if settings.TASKS["default"]["BACKEND"].startswith("django_tasks_db") and not dry_run:
+            call_command("prune_db_task_results", min_age_days=7, failed_min_age_days=30, stdout=self.stdout)
 
         # Codes à usage unique de plus de CODES_RETENTION_DAYS jours : ils ne
         # servent plus aux limites d'envoi (24 h) et contiennent l'adresse IP

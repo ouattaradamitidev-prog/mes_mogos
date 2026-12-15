@@ -21,7 +21,5 @@ USER app
 
 EXPOSE 8000
 ENTRYPOINT ["sh", "deploy/entrypoint.sh"]
-# Workers à threads : un long téléchargement (archive ZIP, vidéo) occupe un
-# thread sans bloquer le processus, et n'est pas coupé par --timeout (qui ne
-# surveille que les processus bloqués).
-CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--worker-class", "gthread", "--threads", "4", "--timeout", "120", "--access-logfile", "-"]
+# Nombre de processus et de fils réglables dans .env (config/gunicorn.conf.py).
+CMD ["gunicorn", "-c", "config/gunicorn.conf.py", "config.wsgi:application"]

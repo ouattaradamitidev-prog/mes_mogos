@@ -8,20 +8,22 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.db.models import Count, Sum
-from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, JsonResponse, StreamingHttpResponse
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 from django.views.decorators.http import require_POST
 
+from config.files import private_file_response
 from events.models import Event, Guest
 from events import guest_links
 from events.permissions import MANAGE, UPLOAD, get_event_for_role, roles_for
 from events.services import sends_sms
 
-from .images import SAFE_TYPES, PhotoRejected, build_variants, detect_media
+from .images import SAFE_TYPES, PhotoRejected, check_photo, detect_media
 from .models import Album, Media
+from .tasks import build_media_variants
 
 LINK_SALT = "mesmogos.media-link"
 # Les médias sont servis depuis le domaine du site : on interdit au
@@ -130,24 +132,28 @@ def upload_file(request, slug):
     else:
         kind = Media.Kind.PHOTO
 
+    if kind == Media.Kind.PHOTO:
+        # Réponse 4xx : le navigateur ne renvoie pas une photo qui échouerait à nouveau.
+        try:
+            check_photo(f)
+        except PhotoRejected as exc:
+            return JsonResponse({"error": str(exc)}, status=422)
     media = Media(album=album, kind=kind, original_name=f.name[:255], size=f.size, uploaded_by=request.user)
     media.original.save(f"media.{ext}", f, save=False)  # extension imposée par le type reconnu
+    media.size = media.original.size
     if kind == Media.Kind.PHOTO:
-        watermark = request.user.name if request.POST.get("watermark") == "1" else ""
+        # Versions réduites faites par le worker : le photographe enchaîne
+        # ses envois sans attendre, et les autres clients ne sont pas ralentis.
+        media.ready = False
+        media.watermark = request.user.name[:150] if request.POST.get("watermark") == "1" else ""
+        media.save()
+        build_media_variants.enqueue(media.pk)
         try:
-            build_variants(media, watermark)
-        except PhotoRejected as exc:
-            # Les fichiers déjà écrits ne sont rattachés à rien : on les
-            # efface, sinon ils resteraient sur le disque. Réponse 4xx : le
-            # navigateur ne renvoie pas une photo qui échouerait à nouveau.
-            for field in (media.original, media.web, media.thumb):
-                if field:
-                    field.delete(save=False)
-            return JsonResponse({"error": str(exc)}, status=422)
-    # Espace réellement occupé sur le disque : original et versions réduites
-    # (écran, miniature), pour que le quota de la formule protège le serveur.
-    media.size = sum(field.size for field in (media.original, media.web, media.thumb) if field)
-    media.save()
+            media.refresh_from_db()  # déjà prête si la tâche s'est exécutée aussitôt (local, tests)
+        except Media.DoesNotExist:
+            return JsonResponse({"error": "Photo illisible ou incomplète : renvoyez-la depuis l'appareil."}, status=422)
+    else:
+        media.save()
     return JsonResponse({"id": media.pk, "thumb": media_url(media, "thumb") if media.thumb else None})
 
 
@@ -296,7 +302,7 @@ def gallery_page(request, event, back=None):
                 "download": media_url(m, "original"),
             }
             for m in album.media.all()
-            if not m.hidden
+            if not m.hidden and m.ready
         ]
         if items:
             albums.append((album, items))
@@ -334,8 +340,8 @@ def media_file(request, token):
     safe = content_type in SAFE_TYPES
     # Un ancien fichier au type inattendu n'est jamais affiché : téléchargé.
     as_attachment = not safe or (variant == "original" and request.GET.get("dl") == "1")
-    resp = FileResponse(
-        field.open("rb"),
+    resp = private_file_response(
+        field,
         as_attachment=as_attachment,
         filename=media.original_name or None,
         content_type=content_type if safe else "application/octet-stream",
