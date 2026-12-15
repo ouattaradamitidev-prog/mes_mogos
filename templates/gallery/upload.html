@@ -11,8 +11,8 @@
   </label>
   <label class="check"><input type="checkbox" id="watermark" value="1"> Ajouter mon nom en filigrane</label>
   <div id="drop" class="dropzone">
-    <p><strong>Glissez vos fichiers ici</strong> ou</p>
-    <input type="file" id="files" multiple accept="image/*{% if video %},video/*{% endif %}">
+    <p id="files-hint"><strong>Glissez vos fichiers ici</strong> ou</p>
+    <input type="file" id="files" aria-label="Choisir les photos{% if video %} et vidéos{% endif %} à déposer" aria-describedby="files-hint" multiple accept="image/*{% if video %},video/*{% endif %}">
   </div>
   <div class="progress"><div id="bar"></div></div>
   <p id="upload-status" class="small"></p>
