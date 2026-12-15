@@ -39,7 +39,7 @@ py -m venv .venv
 | Rapports d'erreur | Codes, numéros, e-mails, noms et listes collées masqués dans les e-mails d'erreur (`config/reporting.py`) ; sessions expirées effacées par `purge_expired` |
 | Archivage | Un événement payé « supprimé » est archivé comme en fin de conservation (`events/retention.py:archive_event`) : médias, couverture, image du carton supprimés, invités anonymisés, paiements gardés. Un événement archivé est en lecture seule (toute modification refusée en 403) |
 | Équipe | Liens d'invitation à usage unique même en cas de validation simultanée ; seul l'organisateur principal nomme ou retire les co-organisateurs |
-| Cartons | Gardés en cache (`CACHES["cards"]`) tant que rien de ce dont ils dépendent ne change : invité, événement, cérémonies, modèle, images |
+| Cartons | Gardés en cache sur disque (`CACHES["cards"]`, dossier `CARD_CACHE_DIR`, partagé par les processus gunicorn, 1 500 cartons au plus) tant que rien de ce qui s'affiche ne change : nom, accompagnants, table et QR code de l'invité, événement, cérémonies, modèle, images (ouvrir le carton ou recevoir le SMS des photos ne le redessine pas) ; cartons périmés (6 h) effacés du disque par `purge_expired` |
 | Quota de stockage | Compte l'espace réellement occupé : original et versions réduites |
 | Politique de sécurité du contenu | Sur toutes les pages (`SECURE_CSP`) : scripts du site et de cdn.jsdelivr.net (animations de l'accueil), scripts intégrés avec nonce, aucun `onclick` dans les pages (`static/js/app.js` gère `data-confirm`) ; image et vidéo de l'accueil autorisées depuis leurs hôtes actuels, à rapatrier dans `static/` |
 | Limites d'envoi | Avant chaque code (SMS ou e-mail) : 1 par minute et par usage, 5 par heure et 10 par jour par numéro, 30 par heure et 100 par jour par adresse IP (sauf codes des invités : ils ne partent que vers des numéros de la liste, et des centaines d'invités partagent souvent la même adresse), plafond de 3 000 codes SMS de connexion par jour pour la plateforme et plafond séparé de 3 000 codes invités (`GUEST_SMS_CODES_DAILY_MAX`) : un grand mariage ne bloque pas les connexions ; numéro bloqué 24 h après 10 codes faux. Réglables par variables d'environnement ; comptés en base (`accounts/limits.py`) |
@@ -69,7 +69,7 @@ py -m venv .venv
 | Équipe | Liens d'invitation à usage unique, valables 7 jours, annulables depuis la page Équipe |
 | Erreurs et alertes | Pages 400, 403, 404 et 500 en français ; en production, erreurs serveur et alertes de l'app (paiement en double, plafond SMS) envoyées par e-mail aux adresses de `DJANGO_ADMINS` |
 | Administration | `/equipe-root/` ; après 5 mots de passe faux depuis une adresse IP, ou 10 sur un même compte, en 15 minutes, les tentatives sont refusées |
-| Contrôle de configuration | `manage.py check --deploy` signale les réglages de développement oubliés : SMS ou e-mails non envoyés, paiement factice, proxy, clé secrète, destinataires des alertes |
+| Contrôle de configuration | `manage.py check --deploy` signale les réglages de développement oubliés : SMS ou e-mails non envoyés, paiement factice, proxy, clé secrète, destinataires des alertes ; deux erreurs bloquent le démarrage du conteneur : mode debug actif (`mesmogos.E001`) et clé secrète de développement (`mesmogos.E002`). Le debug n'est actif par défaut qu'en local (SQLite) : avec PostgreSQL il faut `DJANGO_DEBUG=true` (ce que fait la CI) |
 
 Sécurité : chaque vue passe par `events/permissions.py::get_event_for_role`, qui
 renvoie 404 dès qu'un utilisateur n'a pas de rôle sur l'événement (règle n° 1).

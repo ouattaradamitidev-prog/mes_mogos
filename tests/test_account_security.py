@@ -147,6 +147,15 @@ class DeployCheckTests(TestCase):
 
         self.assertEqual(production_settings(None), [])
 
+    @override_settings(DEBUG=True)
+    def test_debug_and_dev_secret_key_stop_the_deploy(self):
+        from django.core.checks import ERROR
+
+        from accounts.checks import production_settings
+
+        errors = {w.id for w in production_settings(None) if w.level >= ERROR}
+        self.assertEqual(errors, {"mesmogos.E001", "mesmogos.E002"})
+
 
 @sms_memory
 class DeleteAccountTests(TestCase):

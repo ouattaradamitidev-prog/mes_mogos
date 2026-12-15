@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from accounts.deletion import anonymize_user, inactive_users
 from accounts.models import LoginFailure, PhoneCode
+from events.cards import purge_card_cache
 from events.models import Event, JoinFailure
 from events.retention import archive_event, event_expires_at
 
@@ -64,6 +65,12 @@ class Command(BaseCommand):
         old_joins = JoinFailure.objects.filter(created_at__lt=now - timedelta(days=CODES_RETENTION_DAYS))
         if not dry_run:
             old_joins.delete()
+
+        # Cartons gardés en cache sur le disque (nom et QR code) : effacés
+        # une fois périmés, même si personne ne les redemande.
+        if not dry_run:
+            n = purge_card_cache()
+            self.stdout.write(f"{n} carton(s) en cache périmé(s) effacé(s).")
 
         # Sessions de connexion expirées : Django ne les efface jamais seul
         # (une ligne par session, avec l'identifiant de l'utilisateur).

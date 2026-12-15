@@ -7,7 +7,7 @@ derrière un proxy.
 """
 
 from django.conf import settings
-from django.core.checks import Tags, Warning, register
+from django.core.checks import Error, Tags, Warning, register
 
 DEV_EMAIL_BACKENDS = {
     "django.core.mail.backends.console.EmailBackend",
@@ -20,6 +20,22 @@ DEV_EMAIL_BACKENDS = {
 @register(Tags.security, deploy=True)
 def production_settings(app_configs, **kwargs):
     issues = []
+    # Erreurs : `check --deploy` échoue et le conteneur ne démarre pas
+    # (deploy/entrypoint.sh). Ces réglages exposeraient le site.
+    if settings.DEBUG:
+        issues.append(Error(
+            "DEBUG est actif : les erreurs afficheraient publiquement le code et les réglages, et les "
+            "cookies ne seraient plus réservés à HTTPS.",
+            hint="Retirer DJANGO_DEBUG du .env du serveur, ou mettre DJANGO_DEBUG=false.",
+            id="mesmogos.E001",
+        ))
+    if settings.SECRET_KEY.startswith("dev-only"):
+        issues.append(Error(
+            "DJANGO_SECRET_KEY n'est pas définie : la clé de développement, publique dans le code, "
+            "signe les sessions, les QR codes et les liens des photos.",
+            hint="Définir DJANGO_SECRET_KEY (longue valeur aléatoire).",
+            id="mesmogos.E002",
+        ))
     if settings.SMS_BACKEND in {"console", "memory"}:
         issues.append(Warning(
             f"SMS_BACKEND={settings.SMS_BACKEND} : les SMS (codes de connexion compris) ne sont pas envoyés.",
@@ -52,12 +68,5 @@ def production_settings(app_configs, **kwargs):
             "rembourser, plafond de SMS atteint) ne sont envoyées à personne.",
             hint="Définir DJANGO_ADMINS=adresse@exemple (plusieurs séparées par des virgules).",
             id="mesmogos.W006",
-        ))
-    if settings.SECRET_KEY.startswith("dev-only"):
-        issues.append(Warning(
-            "DJANGO_SECRET_KEY n'est pas définie : la clé de développement signe les sessions, "
-            "les QR codes et les liens des photos.",
-            hint="Définir DJANGO_SECRET_KEY (longue valeur aléatoire).",
-            id="mesmogos.W005",
         ))
     return issues

@@ -41,6 +41,9 @@ jobs:
       POSTGRES_PASSWORD: mesmogos
       POSTGRES_HOST: localhost
       POSTGRES_PORT: "5432"
+      # Avec PostgreSQL, le debug est coupé par défaut (production) ; les
+      # tests le demandent pour garder http sans redirection vers HTTPS.
+      DJANGO_DEBUG: "true"
 
     steps:
       - uses: actions/checkout@v5

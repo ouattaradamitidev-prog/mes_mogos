@@ -168,6 +168,38 @@ class CardCacheTests(TestCase):
             cards.card_png(Guest.objects.get(pk=self.guest.pk))
             self.assertEqual(render.call_count, 3)
 
+    def test_opening_or_notifying_does_not_redraw(self):
+        from django.utils import timezone
+
+        real = cards.render_card
+        with patch("events.cards.render_card", side_effect=real) as render:
+            cards.card_png(Guest.objects.get(pk=self.guest.pk))
+            Guest.objects.filter(pk=self.guest.pk).update(
+                device_hash="x" * 64, opened_at=timezone.now(), gallery_notified_at=timezone.now()
+            )
+            cards.card_png(Guest.objects.get(pk=self.guest.pk))
+            self.assertEqual(render.call_count, 1)
+            # Nouveau QR code (carton déplacé) : redessiné.
+            Guest.objects.get(pk=self.guest.pk).new_qr()
+            cards.card_png(Guest.objects.get(pk=self.guest.pk))
+            self.assertEqual(render.call_count, 2)
+
+    def test_cache_is_on_disk_and_expired_cards_are_purged(self):
+        import os
+        import time
+
+        from django.conf import settings
+
+        cards.card_png(Guest.objects.get(pk=self.guest.pk))
+        location = settings.CACHES["cards"]["LOCATION"]
+        files = [e.path for e in os.scandir(location) if e.name.endswith(".djcache")]
+        self.assertTrue(files)
+        old = time.time() - cards.CARD_CACHE_SECONDS - 60
+        for f in files:
+            os.utime(f, (old, old))
+        self.assertGreaterEqual(cards.purge_card_cache(), len(files))
+        self.assertFalse([e for e in os.scandir(location) if e.path in files])
+
     def test_replaced_cover_with_the_same_name_redraws(self):
         import time
 

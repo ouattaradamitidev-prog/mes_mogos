@@ -6,6 +6,7 @@ dans la console.
 """
 
 import os
+import tempfile
 from pathlib import Path
 
 from django.utils.csp import CSP
@@ -25,7 +26,11 @@ def env_bool(name, default=False):
 
 
 SECRET_KEY = env("DJANGO_SECRET_KEY", "dev-only-insecure-key-change-me")
-DEBUG = env_bool("DJANGO_DEBUG", True)
+# Mode debug : par défaut seulement en local (SQLite, sans POSTGRES_DB).
+# Avec PostgreSQL (production), il faut le demander : DJANGO_DEBUG=true.
+# Oublier la variable ne met donc jamais la production en debug, et
+# `check --deploy` (au démarrage du conteneur) refuse de démarrer s'il l'est.
+DEBUG = env_bool("DJANGO_DEBUG", not env("POSTGRES_DB"))
 ALLOWED_HOSTS = [h for h in env("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h]
 CSRF_TRUSTED_ORIGINS = [o for o in env("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o]
 
@@ -238,14 +243,18 @@ EMAIL_SUBJECT_PREFIX = f"[{PLATFORM_NAME}] "
 # Erreurs serveur (500) et alertes de l'application (paiement en double à
 # rembourser, plafond de SMS atteint…) : dans les logs, et par e-mail à
 # ADMINS en production.
-# Cache en mémoire, propre à chaque processus gunicorn. « cards » garde les
-# cartons déjà dessinés (100 à 150 Ko chacun : environ 30 Mo au plus).
+# « default » : en mémoire, propre à chaque processus gunicorn.
+# « cards » : cartons déjà dessinés, sur disque et partagés par les
+# processus (sinon la page, l'image et le PDF d'un même invité pouvaient être
+# dessinés une fois par processus). 100 à 150 Ko chacun : environ 200 Mo au
+# plus ; les plus anciens sont effacés au-delà. Dossier à part, jamais
+# servi : CARD_CACHE_DIR.
 CACHES = {
     "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "default"},
     "cards": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "cards",
-        "OPTIONS": {"MAX_ENTRIES": 250},
+        "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+        "LOCATION": env("CARD_CACHE_DIR", os.path.join(tempfile.gettempdir(), "mesmogos-cartons")),
+        "OPTIONS": {"MAX_ENTRIES": 1500},
     },
 }
 

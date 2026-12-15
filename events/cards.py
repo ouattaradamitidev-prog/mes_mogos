@@ -13,7 +13,9 @@ mis en cache ; pour le MVP elle est faite à la demande.
 
 import hashlib
 import io
+import os
 import random
+import time
 from pathlib import Path
 
 import qrcode
@@ -277,14 +279,20 @@ def _fields(obj):
     return [(f.attname, getattr(obj, f.attname)) for f in obj._meta.concrete_fields] if obj else None
 
 
+# Champs de l'invité qui apparaissent sur le carton. Les autres (téléphone
+# lié, date d'ouverture, SMS des photos…) changent sans rien changer au
+# dessin : ils ne doivent pas le faire recalculer.
+GUEST_CARD_FIELDS = ("pk", "name", "companions", "table", "qr_token")
+
+
 def card_fingerprint(guest):
-    """Tout ce dont dépend le dessin d'un carton : l'invité, l'événement, ses
-    cérémonies, le modèle et les images. Si l'un change, l'empreinte change
-    et le carton est recalculé."""
+    """Tout ce dont dépend le dessin d'un carton : l'invité (ce qui s'en
+    affiche), l'événement, ses cérémonies, le modèle et les images. Si l'un
+    change, l'empreinte change et le carton est recalculé."""
     event = guest.event
     state = repr((
         CARD_VERSION,
-        _fields(guest),
+        [(f, getattr(guest, f)) for f in GUEST_CARD_FIELDS],
         _fields(event),
         _fields(event.plan),
         _fields(event.card_template),
@@ -295,9 +303,33 @@ def card_fingerprint(guest):
     return hashlib.sha256(state.encode()).hexdigest()
 
 
+def purge_card_cache():
+    """Efface du disque les cartons gardés depuis plus de CARD_CACHE_SECONDS.
+    Le cache n'efface un carton périmé que s'il est redemandé : sans ce
+    ménage (purge_expired, chaque nuit), les cartons d'un événement archivé,
+    avec nom et QR code, resteraient sur le disque. Renvoie le nombre
+    effacé."""
+    location = settings.CACHES["cards"]["LOCATION"]
+    limit = time.time() - CARD_CACHE_SECONDS
+    removed = 0
+    try:
+        entries = list(os.scandir(location))
+    except FileNotFoundError:
+        return 0
+    for entry in entries:
+        if entry.name.endswith(".djcache") and entry.stat().st_mtime < limit:
+            try:
+                os.remove(entry.path)
+                removed += 1
+            except FileNotFoundError:
+                pass
+    return removed
+
+
 def _cached(kind, guest, render):
     """Un carton coûte environ 0,5 s de calcul : il est gardé en cache tant
-    que rien de ce dont il dépend n'a changé."""
+    que rien de ce dont il dépend n'a changé. Le cache « cards » est sur
+    disque, partagé par tous les processus du serveur."""
     key = f"card:{kind}:{card_fingerprint(guest)}"
     data = caches["cards"].get(key)
     if data is None:
